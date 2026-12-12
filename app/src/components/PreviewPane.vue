@@ -108,6 +108,11 @@ function onMaskModeChange(e: Event) {
   if (state.lastSelectedAssetId !== null) void loadPreview(state.lastSelectedAssetId);
 }
 
+function onShaderTargetChange(e: Event) {
+  state.shaderTarget = (e.target as HTMLSelectElement).value as 'glsl' | 'hlsl' | 'wgsl' | 'spirv';
+  if (state.lastSelectedAssetId !== null) void loadPreview(state.lastSelectedAssetId);
+}
+
 function zoomIn() {
   fitMode.value = false;
   zoom.value = Math.min(32, +(zoom.value * 1.25).toFixed(3));
@@ -366,6 +371,18 @@ const channelNames = ['R', 'G', 'B', 'A'] as const;
         <span style="font-size: 11.5px; color: var(--text-muted)">
           {{ state.previewPayload.language.toUpperCase() }} · {{ state.previewPayload.content.length.toLocaleString() }} chars
         </span>
+        <select
+          v-if="state.previewPayload.language === 'shaderlab'"
+          class="as-select"
+          :value="state.shaderTarget"
+          title="SPIR-V decompilation target via Naga"
+          @change="onShaderTargetChange"
+        >
+          <option value="glsl">SPIR-V → GLSL (Naga)</option>
+          <option value="hlsl">SPIR-V → HLSL (Naga)</option>
+          <option value="wgsl">SPIR-V → WGSL (Naga)</option>
+          <option value="spirv">SPIR-V Disassembly</option>
+        </select>
         <div style="flex: 1" />
         <label style="display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; cursor: pointer">
           <input v-model="wrapText" type="checkbox" />

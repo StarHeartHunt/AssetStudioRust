@@ -39,7 +39,7 @@ AssetStudioRust/
   - **Sprite**: `SpriteAtlas` resolution, rotation/flip undo, tight polygon clipping, original canvas padding, alpha mask blending (`Off` / `On` / `Preview` / `MaskOnly`)
   - **AudioClip**: Pure-Rust FSB5 extraction + Symphonia transcoding to PCM16 WAV, legacy Unity <2.6 raw WAV header synthesis
   - **Mesh / Models / Animation**: OBJ, pure-Rust **FBX 7.4** (Binary & ASCII, skins, bind poses, blend shapes, animation curves with Euler unroll filter), and **glTF 2.0 Binary (`.glb`)**
-  - **Shader**: Unity <5.3, 5.3–5.4 LZ4 blob, 5.5+ ShaderLab reconstruction + SMOL-V / SPIR-V / Metal / GLSL / DXBC
+  - **Shader**: Unity <5.3, 5.3–5.4 LZ4 blob, 5.5–6000+ ShaderLab reconstruction (including 2022+ `m_PlayerSubPrograms` & TypeTree parsing), exact pure-Rust SMOL-V decoder, and **Naga** SPIR-V → readable GLSL / HLSL / WGSL decompilation (with SPIR-V disassembly fallback)
   - **MonoBehaviour**: Pure-Rust `.NET` Managed / DummyDll TypeTree generation (`unity-typetree-gen`)
   - **Live2D Cubism (SDK 3.0 – 5.3)**: `.moc3` inspection & full model export (`.moc3`, textures, `.model3.json`, `.cdi3.json`, expressions, motions)
 - **Desktop UX Aligned with AssetStudio / AssetStudioMod**:

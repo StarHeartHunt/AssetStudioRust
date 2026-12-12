@@ -71,6 +71,7 @@ const state = reactive({
   meshWireframeMode: 0 as 0 | 1 | 2, // 0=Fill, 1=Wireframe, 2=Fill+Wireframe
   meshShadeMode: 0 as 0 | 1, // 0=Normal light, 1=Vertex colors
   meshNormalMode: 0 as 0 | 1, // 0=Mesh normals, 1=Smooth recalculated normals
+  shaderTarget: 'glsl' as 'glsl' | 'hlsl' | 'wgsl' | 'spirv',
 
   // Dump state
   dumpText: '',
@@ -420,6 +421,7 @@ export function useAssetStudio() {
         sprite_keep_orig_size: state.spriteKeepOrigSize,
         sprite_show_border: state.spriteShowBorder,
         sprite_mask_mode: state.spriteMaskMode,
+        shader_target: state.shaderTarget,
       });
       if (state.lastSelectedAssetId === assetId) {
         state.previewPayload = markRaw(payload);

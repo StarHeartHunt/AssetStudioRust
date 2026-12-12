@@ -589,6 +589,7 @@ impl AssetsManager {
                     &assets_dir,
                     &self.resource_registry,
                     &self.options,
+                    self.logger.as_ref(),
                 );
 
                 let key = ObjectKey {

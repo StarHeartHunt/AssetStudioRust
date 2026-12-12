@@ -36,6 +36,7 @@ pub use texture::{GLTextureSettings, Texture2D, Texture2DArray, TextureFormat};
 
 use crate::class_id::ClassIDType;
 use crate::io::resource_reader::ResourceRegistry;
+use crate::logger::Logger;
 use crate::options::AssetsManagerOptions;
 use crate::serialized::ObjectReader;
 use std::path::Path;
@@ -86,6 +87,7 @@ impl ParsedObject {
         assets_dir: &Path,
         registry: &Arc<ResourceRegistry>,
         options: &AssetsManagerOptions,
+        logger: &dyn Logger,
     ) -> Self {
         let parse_tt = options.parse_by_typetree;
         let res = match reader.class_type {
@@ -143,9 +145,7 @@ impl ParsedObject {
             }
             ClassIDType::Font if reader.version.ge_major(3) => Font::read(reader).map(Self::Font),
             ClassIDType::TextAsset => TextAsset::read(reader).map(Self::TextAsset),
-            ClassIDType::Shader if reader.version.lt_major(2021) => {
-                Shader::read(reader).map(Self::Shader)
-            }
+            ClassIDType::Shader => Shader::read(reader, parse_tt).map(Self::Shader),
             ClassIDType::Animation => Animation::read(reader).map(Self::Animation),
             ClassIDType::AnimationClip if reader.version.ge_tuple2(1, 5) => {
                 AnimationClip::read(reader, parse_tt).map(Self::AnimationClip)
@@ -177,7 +177,21 @@ impl ParsedObject {
             }
         };
 
-        res.unwrap_or(Self::RawObject)
+        match res {
+            Ok(obj) => obj,
+            Err(err) => {
+                if reader.class_type == ClassIDType::Shader {
+                    logger.warn(format!(
+                        "Failed to parse Shader (PathID={}, Unity {}, pos={}/{}): {err}",
+                        reader.path_id,
+                        reader.version,
+                        reader.position().saturating_sub(reader.byte_start),
+                        reader.byte_size
+                    ));
+                }
+                Self::RawObject
+            }
+        }
     }
 
     pub fn name(&self) -> Option<&str> {

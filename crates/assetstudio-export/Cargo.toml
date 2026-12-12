@@ -24,6 +24,7 @@ image.workspace = true
 fsbex.workspace = true
 symphonia.workspace = true
 unity-typetree-gen.workspace = true
+naga.workspace = true
 
 [dev-dependencies]
 flate2.workspace = true

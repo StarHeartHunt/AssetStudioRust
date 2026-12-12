@@ -1189,3 +1189,445 @@ fn big_endian_v9_big_id_and_little_endian_v21_in_one_stream() {
         assert_eq!(text.script, expected);
     }
 }
+
+#[test]
+fn unity_2022_3_android_gles3_shader_with_player_subprograms() {
+    use assetstudio_core::classes::shader::{
+        SerializedPass, SerializedProgram, SerializedShader, SerializedShaderState,
+        SerializedSubProgram, SerializedSubShader, Shader,
+    };
+    use assetstudio_export::shader::convert_shader;
+
+    // Build an LZ4-compressed ShaderProgramTable containing:
+    //  - entry 0: GLES3 vertex ShaderSubProgram (version 202012090, program_type = 4 = GLES3)
+    //  - entry 1: non-subprogram parameter blob (PGlobals) which must be safely skipped
+    let glsl_code = b"#version 300 es\nvoid main() { gl_Position = vec4(1.0); }\n";
+    let mut sp_bytes = Vec::new();
+    sp_bytes.extend(202012090i32.to_le_bytes()); // m_Version (Unity 2021.2+)
+    sp_bytes.extend(4i32.to_le_bytes()); // ShaderGpuProgramType::GLES3
+    sp_bytes.extend([0u8; 16]); // 12 + 4 header bytes
+    sp_bytes.extend(1i32.to_le_bytes()); // 1 keyword
+    let kw = b"FGO_TEST";
+    sp_bytes.extend((kw.len() as i32).to_le_bytes());
+    sp_bytes.extend(kw);
+    sp_bytes.extend((glsl_code.len() as i32).to_le_bytes());
+    sp_bytes.extend(glsl_code);
+    while sp_bytes.len() % 4 != 0 {
+        sp_bytes.push(0);
+    }
+    let param_blob = b"PGlobals\0\0\0\0";
+
+    // Table header: count=2, each entry = (offset, length, segment) = 12 bytes
+    let table_header_size = 4 + 2 * 12;
+    let sp0_off = table_header_size as i32;
+    let sp1_off = (table_header_size + sp_bytes.len()) as i32;
+    let mut raw_seg = Vec::new();
+    raw_seg.extend(2i32.to_le_bytes());
+    raw_seg.extend(sp0_off.to_le_bytes());
+    raw_seg.extend((sp_bytes.len() as i32).to_le_bytes());
+    raw_seg.extend(0i32.to_le_bytes());
+    raw_seg.extend(sp1_off.to_le_bytes());
+    raw_seg.extend((param_blob.len() as i32).to_le_bytes());
+    raw_seg.extend(0i32.to_le_bytes());
+    raw_seg.extend(&sp_bytes);
+    raw_seg.extend(param_blob);
+
+    let compressed = lz4_flex::block::compress(&raw_seg);
+
+    let shader = Shader {
+        name: "FGO/Character".into(),
+        script: Vec::new(),
+        path_name: String::new(),
+        decompressed_size: 0,
+        sub_program_blob: Vec::new(),
+        parsed_form: Some(SerializedShader {
+            name: "FGO/Character".into(),
+            sub_shaders: vec![SerializedSubShader {
+                passes: vec![SerializedPass {
+                    state: SerializedShaderState::default(),
+                    prog_vertex: SerializedProgram {
+                        sub_programs: Vec::new(),
+                        player_sub_programs: vec![vec![SerializedSubProgram {
+                            blob_index: 0,
+                            shader_hardware_tier: 0,
+                            gpu_program_type: 4, // GLES3
+                        }]],
+                    },
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+        platforms: vec![9], // ShaderCompilerPlatform::GLES3Plus
+        offsets: vec![vec![0]],
+        compressed_lengths: vec![vec![compressed.len() as u32]],
+        decompressed_lengths: vec![vec![raw_seg.len() as u32]],
+        compressed_blob: compressed,
+        version: UnityVersion::parse("2022.3.62f2").unwrap(),
+    };
+
+    let out = convert_shader(&shader);
+    assert!(out.contains("Shader \"FGO/Character\""), "{out}");
+    assert!(out.contains("SubProgram \"gles3 \""), "{out}");
+    assert!(out.contains("Keywords { \"FGO_TEST\" }"), "{out}");
+    assert!(out.contains("#version 300 es"), "{out}");
+    assert!(out.contains("gl_Position = vec4(1.0);"), "{out}");
+}
+
+#[test]
+fn spirv_naga_decompilation_to_glsl_hlsl_wgsl_and_vulkan_shader_pipeline() {
+    use assetstudio_core::classes::shader::{
+        SerializedPass, SerializedProgram, SerializedShader, SerializedShaderState,
+        SerializedSubProgram, SerializedSubShader, Shader,
+    };
+    use assetstudio_export::shader::{
+        SpirvDecompileTarget, convert_shader, decompile_spirv_words,
+    };
+    use assetstudio_export::smolv::decode_smolv;
+
+    // Hand-assemble a valid SPIR-V 1.0 fragment shader:
+    //   layout(location = 0) out vec4 outColor;
+    //   void main() { outColor = vec4(1.0, 0.5, 0.25, 1.0); }
+    let op = |code: u32, args: &[u32]| -> Vec<u32> {
+        let mut w = Vec::with_capacity(1 + args.len());
+        w.push((((1 + args.len()) as u32) << 16) | code);
+        w.extend_from_slice(args);
+        w
+    };
+    let str_words = |s: &str| -> Vec<u32> {
+        let mut bytes = s.as_bytes().to_vec();
+        bytes.push(0);
+        while bytes.len() % 4 != 0 {
+            bytes.push(0);
+        }
+        bytes
+            .chunks_exact(4)
+            .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+            .collect()
+    };
+
+    let mut spv: Vec<u32> = vec![
+        0x0723_0203, // SPIR-V magic
+        0x0001_0000, // Version 1.0
+        0,           // Generator
+        16,          // Bound
+        0,           // Schema
+    ];
+    spv.extend(op(17, &[1])); // OpCapability Shader
+    spv.extend(op(14, &[0, 1])); // OpMemoryModel Logical GLSL450
+    let mut ep_args = vec![4, 4]; // ExecutionModel::Fragment=4, %main=4
+    ep_args.extend(str_words("main"));
+    ep_args.push(9); // interface %outColor=9
+    spv.extend(op(15, &ep_args)); // OpEntryPoint
+    spv.extend(op(16, &[4, 7])); // OpExecutionMode %main OriginUpperLeft(7)
+    let mut name_args = vec![9];
+    name_args.extend(str_words("outColor"));
+    spv.extend(op(5, &name_args)); // OpName %9 "outColor"
+    spv.extend(op(71, &[9, 30, 0])); // OpDecorate %9 Location(30) 0
+
+    spv.extend(op(19, &[2])); // %2 = OpTypeVoid
+    spv.extend(op(33, &[3, 2])); // %3 = OpTypeFunction %2
+    spv.extend(op(22, &[6, 32])); // %6 = OpTypeFloat 32
+    spv.extend(op(23, &[7, 6, 4])); // %7 = OpTypeVector %6 4
+    spv.extend(op(32, &[8, 3, 7])); // %8 = OpTypePointer Output(3) %7
+    spv.extend(op(59, &[8, 9, 3])); // %9 = OpVariable %8 Output(3)
+    spv.extend(op(43, &[6, 10, 1.0f32.to_bits()])); // %10 = 1.0
+    spv.extend(op(43, &[6, 11, 0.5f32.to_bits()])); // %11 = 0.5
+    spv.extend(op(43, &[6, 12, 0.25f32.to_bits()])); // %12 = 0.25
+    spv.extend(op(44, &[7, 13, 10, 11, 12, 10])); // %13 = vec4(1.0, 0.5, 0.25, 1.0)
+
+    spv.extend(op(54, &[2, 4, 0, 3])); // %4 = OpFunction %2 None %3
+    spv.extend(op(248, &[5])); // %5 = OpLabel
+    spv.extend(op(62, &[9, 13])); // OpStore %9 %13
+    spv.extend(op(253, &[])); // OpReturn
+    spv.extend(op(56, &[])); // OpFunctionEnd
+
+    let glsl = decompile_spirv_words(&spv, SpirvDecompileTarget::Glsl);
+    assert!(glsl.contains("#version 450"), "{glsl}");
+    assert!(glsl.contains("layout(location = 0) out vec4"), "{glsl}");
+    assert!(glsl.contains("void main()"), "{glsl}");
+    assert!(glsl.contains("0.5") && glsl.contains("0.25"), "{glsl}");
+
+    let hlsl = decompile_spirv_words(&spv, SpirvDecompileTarget::Hlsl);
+    assert!(hlsl.contains("SV_Target0"), "{hlsl}");
+    assert!(hlsl.contains("float4 main"), "{hlsl}");
+
+    let wgsl = decompile_spirv_words(&spv, SpirvDecompileTarget::Wgsl);
+    assert!(wgsl.contains("@fragment"), "{wgsl}");
+    assert!(wgsl.contains("@location(0)"), "{wgsl}");
+
+    // Test exact SMOL-V decoding of a compact instruction sequence (Capability + MemoryModel + Decorate)
+    let mut smol = Vec::new();
+    smol.extend(0x534D_4F4Cu32.to_le_bytes()); // "SMOL"
+    smol.extend(0x0001_0000u32.to_le_bytes()); // version 1.0
+    smol.extend(0u32.to_le_bytes());
+    smol.extend(16u32.to_le_bytes());
+    smol.extend(0u32.to_le_bytes());
+    let expected_spv = vec![
+        0x0723_0203u32,
+        0x0001_0000,
+        0,
+        16,
+        0,
+        (2 << 16) | 17, // OpCapability Shader
+        1,
+        (4 << 16) | 71, // OpDecorate %9 Location 0
+        9,
+        30,
+        0,
+    ];
+    smol.extend(((expected_spv.len() * 4) as u32).to_le_bytes());
+    let write_varint = |buf: &mut Vec<u8>, mut v: u32| {
+        while v >= 0x80 {
+            buf.push(((v & 0x7F) as u8) | 0x80);
+            v >>= 7;
+        }
+        buf.push(v as u8);
+    };
+    let encode_len_op = |buf: &mut Vec<u8>, op_remapped: u32, raw_len: u32| {
+        let v = ((raw_len >> 4) << 20)
+            | ((raw_len & 0xF) << 4)
+            | ((op_remapped & 0xFFF0) << 4)
+            | (op_remapped & 0xF);
+        write_varint(buf, v);
+    };
+    // OpCapability (17): len=2 -> raw_len=1, varrest=1 -> arg 1
+    encode_len_op(&mut smol, 17, 1);
+    write_varint(&mut smol, 1);
+    // OpDecorate (71 -> remapped to 0): len=4 -> decode_len adds 1+2=3 -> raw_len=1, delta decor=9, varrest args 30, 0
+    encode_len_op(&mut smol, 0, 1);
+    write_varint(&mut smol, 9);
+    write_varint(&mut smol, 30);
+    write_varint(&mut smol, 0);
+    assert_eq!(decode_smolv(&smol).unwrap(), expected_spv);
+
+    // Full Vulkan Shader conversion pipeline (platform 18 = Vulkan, gpu_program_type 25 = SPIRV)
+    let mut spv_bytes = Vec::with_capacity(spv.len() * 4);
+    for w in &spv {
+        spv_bytes.extend(w.to_le_bytes());
+    }
+    let mut prog_code = Vec::new();
+    prog_code.extend(0i32.to_le_bytes()); // requirements
+    let snippet_offset = 4 + 8; // req + 1 (offset, size) pair
+    prog_code.extend((snippet_offset as i32).to_le_bytes());
+    prog_code.extend((spv_bytes.len() as i32).to_le_bytes());
+    prog_code.extend(&spv_bytes);
+
+    let mut sp_blob = Vec::new();
+    sp_blob.extend(202012090i32.to_le_bytes());
+    sp_blob.extend(25i32.to_le_bytes()); // SPIRV
+    sp_blob.extend([0u8; 16]);
+    sp_blob.extend(0i32.to_le_bytes()); // 0 keywords
+    sp_blob.extend((prog_code.len() as i32).to_le_bytes());
+    sp_blob.extend(&prog_code);
+    while sp_blob.len() % 4 != 0 {
+        sp_blob.push(0);
+    }
+    let mut raw_seg = Vec::new();
+    raw_seg.extend(1i32.to_le_bytes());
+    raw_seg.extend(16i32.to_le_bytes()); // offset = 4 + 12
+    raw_seg.extend((sp_blob.len() as i32).to_le_bytes());
+    raw_seg.extend(0i32.to_le_bytes());
+    raw_seg.extend(&sp_blob);
+    let compressed = lz4_flex::block::compress(&raw_seg);
+
+    let vk_shader = Shader {
+        name: "Vulkan/Solid".into(),
+        script: Vec::new(),
+        path_name: String::new(),
+        decompressed_size: 0,
+        sub_program_blob: Vec::new(),
+        parsed_form: Some(SerializedShader {
+            name: "Vulkan/Solid".into(),
+            sub_shaders: vec![SerializedSubShader {
+                passes: vec![SerializedPass {
+                    state: SerializedShaderState::default(),
+                    prog_fragment: SerializedProgram {
+                        sub_programs: Vec::new(),
+                        player_sub_programs: vec![vec![SerializedSubProgram {
+                            blob_index: 0,
+                            shader_hardware_tier: 0,
+                            gpu_program_type: 25, // SPIRV
+                        }]],
+                    },
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+        platforms: vec![18], // ShaderCompilerPlatform::Vulkan
+        offsets: vec![vec![0]],
+        compressed_lengths: vec![vec![compressed.len() as u32]],
+        decompressed_lengths: vec![vec![raw_seg.len() as u32]],
+        compressed_blob: compressed,
+        version: UnityVersion::parse("2022.3.62f2").unwrap(),
+    };
+
+    let shader_out = convert_shader(&vk_shader);
+    assert!(shader_out.contains("SubProgram \"vulkan \""), "{shader_out}");
+    assert!(shader_out.contains("#version 450"), "{shader_out}");
+    assert!(shader_out.contains("void main()"), "{shader_out}");
+}
+
+#[test]
+fn unity_2022_3_62f2_binary_shader_parses_without_typetree() {
+    use assetstudio_export::shader::convert_shader;
+
+    let write_str = |buf: &mut Vec<u8>, s: &str| {
+        buf.extend((s.len() as i32).to_le_bytes());
+        buf.extend(s.as_bytes());
+        while buf.len() % 4 != 0 {
+            buf.push(0);
+        }
+    };
+    let write_fv = |buf: &mut Vec<u8>, val: f32| {
+        buf.extend(val.to_le_bytes());
+        write_str(buf, "");
+    };
+    let write_stencil = |buf: &mut Vec<u8>| {
+        for _ in 0..4 {
+            write_fv(buf, 0.0);
+        }
+    };
+    let write_empty_params = |buf: &mut Vec<u8>| {
+        // 8 empty vectors: vec, mat, tex, buf, cb, cbb, uav, samplers
+        for _ in 0..8 {
+            buf.extend(0i32.to_le_bytes());
+        }
+    };
+    let write_program = |buf: &mut Vec<u8>, with_player_sp: bool| {
+        buf.extend(0i32.to_le_bytes()); // m_SubPrograms = []
+        if with_player_sp {
+            buf.extend(1i32.to_le_bytes()); // 1 tier
+            buf.extend(1i32.to_le_bytes()); // 1 player subprogram
+            buf.extend(0u32.to_le_bytes()); // m_BlobIndex = 0
+            buf.extend(0i32.to_le_bytes()); // m_KeywordIndices = []
+            buf.extend(0i64.to_le_bytes()); // m_ShaderRequirements = 0
+            buf.push(4); // m_GpuProgramType = GLES3 (4)
+            buf.extend([0u8; 3]); // align4
+            buf.extend(1i32.to_le_bytes()); // m_ParameterBlobIndices: 1 tier
+            buf.extend(0i32.to_le_bytes()); // empty indices
+        } else {
+            buf.extend(0i32.to_le_bytes()); // m_PlayerSubPrograms = []
+            buf.extend(0i32.to_le_bytes()); // m_ParameterBlobIndices = []
+        }
+        write_empty_params(buf); // m_CommonParameters
+        buf.extend(0i32.to_le_bytes()); // m_SerializedKeywordStateMask = []
+    };
+
+    // Build compressed GLES3 ShaderProgramTable
+    let glsl = b"#version 300 es\nvoid main() { gl_Position = vec4(0.0); }\n";
+    let mut sp_blob = Vec::new();
+    sp_blob.extend(202012090i32.to_le_bytes());
+    sp_blob.extend(4i32.to_le_bytes()); // GLES3
+    sp_blob.extend([0u8; 16]);
+    sp_blob.extend(0i32.to_le_bytes());
+    sp_blob.extend((glsl.len() as i32).to_le_bytes());
+    sp_blob.extend(glsl);
+    while sp_blob.len() % 4 != 0 {
+        sp_blob.push(0);
+    }
+    let mut raw_seg = Vec::new();
+    raw_seg.extend(1i32.to_le_bytes());
+    raw_seg.extend(16i32.to_le_bytes());
+    raw_seg.extend((sp_blob.len() as i32).to_le_bytes());
+    raw_seg.extend(0i32.to_le_bytes());
+    raw_seg.extend(&sp_blob);
+    let comp = lz4_flex::block::compress(&raw_seg);
+
+    // Exact Unity 2022.3.62f2 binary layout (verified against 2022.3.62f2.json)
+    let mut b = Vec::new();
+    write_str(&mut b, "FGO/BinaryTest"); // m_Name
+    b.extend(0i32.to_le_bytes()); // m_PropInfo.m_Props = []
+    b.extend(1i32.to_le_bytes()); // m_SubShaders: 1
+    b.extend(1i32.to_le_bytes()); // m_Passes: 1
+    // SerializedPass (2022.3.62f2)
+    b.extend(0i32.to_le_bytes()); // m_EditorDataHash = []
+    b.extend(0i32.to_le_bytes()); // m_Platforms = []
+    b.extend(0i32.to_le_bytes()); // m_NameIndices = []
+    b.extend(0i32.to_le_bytes()); // m_Type = Normal
+    // SerializedShaderState
+    write_str(&mut b, ""); // m_Name
+    for _ in 0..8 {
+        for _ in 0..7 {
+            write_fv(&mut b, 0.0);
+        }
+    }
+    b.extend([0u8; 4]); // rtSeparateBlend + align4
+    for _ in 0..8 {
+        write_fv(&mut b, 1.0); // zClip, zTest, zWrite, culling, conservative, offsetFactor, offsetUnits, alphaToMask
+    }
+    write_stencil(&mut b);
+    write_stencil(&mut b);
+    write_stencil(&mut b);
+    for _ in 0..6 {
+        write_fv(&mut b, 0.0); // stencilRead/Write/Ref, fogStart/End/Density
+    }
+    for _ in 0..4 {
+        write_fv(&mut b, 0.0); // fogColor xyzw
+    }
+    write_str(&mut b, ""); // fogColor.name
+    b.extend(0i32.to_le_bytes()); // fogMode
+    b.extend(0i32.to_le_bytes()); // gpuProgramID
+    b.extend(0i32.to_le_bytes()); // m_Tags = []
+    b.extend(0i32.to_le_bytes()); // m_LOD
+    b.extend([0u8; 4]); // lighting + align4
+    // Programs
+    b.extend(1u32.to_le_bytes()); // m_ProgramMask
+    write_program(&mut b, true); // progVertex
+    for _ in 0..5 {
+        write_program(&mut b, false); // fragment, geometry, hull, domain, raytracing
+    }
+    b.extend([0u8; 4]); // hasInstancing, hasProceduralInstancing + align4
+    write_str(&mut b, ""); // m_UseName
+    write_str(&mut b, "Forward"); // m_Name
+    write_str(&mut b, ""); // m_TextureName
+    b.extend(0i32.to_le_bytes()); // pass m_Tags
+    b.extend(0i32.to_le_bytes()); // subshader m_Tags
+    b.extend(200i32.to_le_bytes()); // subshader m_LOD
+    // SerializedShader tail (2021.2+)
+    b.extend(0i32.to_le_bytes()); // m_KeywordNames
+    b.extend(0i32.to_le_bytes()); // m_KeywordFlags
+    write_str(&mut b, "FGO/BinaryTest"); // m_Name
+    write_str(&mut b, ""); // m_CustomEditorName
+    write_str(&mut b, ""); // m_FallbackName
+    b.extend(0i32.to_le_bytes()); // m_Dependencies
+    b.extend(0i32.to_le_bytes()); // m_CustomEditorForRenderPipelines
+    b.extend([0u8; 4]); // m_DisableNoSubshadersMessage + align4
+    // Shader top-level platform blobs
+    b.extend(1i32.to_le_bytes());
+    b.extend(9u32.to_le_bytes()); // platforms = [GLES3Plus]
+    b.extend(1i32.to_le_bytes());
+    b.extend(1i32.to_le_bytes());
+    b.extend(0u32.to_le_bytes()); // offsets = [[0]]
+    b.extend(1i32.to_le_bytes());
+    b.extend(1i32.to_le_bytes());
+    b.extend((comp.len() as u32).to_le_bytes()); // compressedLengths
+    b.extend(1i32.to_le_bytes());
+    b.extend(1i32.to_le_bytes());
+    b.extend((raw_seg.len() as u32).to_le_bytes()); // decompressedLengths
+    b.extend((comp.len() as i32).to_le_bytes()); // compressedBlob
+    b.extend(&comp);
+    while b.len() % 4 != 0 {
+        b.push(0);
+    }
+    b.extend(1i32.to_le_bytes()); // stageCounts = [1] (AFTER compressedBlob!)
+    b.extend(1u32.to_le_bytes());
+    b.extend(0i32.to_le_bytes()); // m_Dependencies
+    b.extend(0i32.to_le_bytes()); // m_NonModifiableTextures
+    b.extend([1u8, 0, 0, 0]); // m_ShaderIsBaked + align4
+
+    let sf = binary_object(22, "2022.3.62f2", 13, 48, b);
+    let manager = load(sf);
+    let key = manager.object_order[0];
+    let ParsedObject::Shader(sh) = &manager.objects[&key].parsed else {
+        panic!("Unity 2022.3.62f2 binary Shader failed to parse!")
+    };
+    assert_eq!(sh.display_name(), "FGO/BinaryTest");
+    let text = convert_shader(sh);
+    assert!(text.contains("Shader \"FGO/BinaryTest\""), "{text}");
+    assert!(text.contains("SubProgram \"gles3 \""), "{text}");
+    assert!(text.contains("#version 300 es"), "{text}");
+}

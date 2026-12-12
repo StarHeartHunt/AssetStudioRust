@@ -38,6 +38,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 fsbex = "0.3"
 symphonia = { version = "0.5", features = ["ogg", "vorbis", "mp3", "aac", "isomp4", "wav", "flac", "pcm", "adpcm"] }
 unity-typetree-gen = "0.4"
+naga = { version = "31", features = ["spv-in", "glsl-out", "hlsl-out", "wgsl-out"] }
 clap = { version = "4", features = ["derive"] }
 napi = { version = "3", features = ["napi8", "async", "serde-json"] }
 napi-derive = "3"

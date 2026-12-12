@@ -1,5 +1,6 @@
 use assetstudio_core::options::GameSpecificOptions;
 use assetstudio_core::{AssetsManagerOptions, CompressionType, TuanjieMeshParsingMode, UnityVersion};
+use assetstudio_export::shader::SpirvDecompileTarget;
 use assetstudio_export::{
     AssetListQuery, ExportMode, ExportOptions, SpriteMaskMode, StudioSession,
 };
@@ -38,6 +39,8 @@ struct PreviewRequestOpts {
     pub sprite_show_border: bool,
     #[serde(default = "default_mask_mode")]
     pub sprite_mask_mode: String,
+    #[serde(default)]
+    pub shader_target: Option<String>,
 }
 
 fn default_channels() -> [bool; 4] {
@@ -155,6 +158,7 @@ impl AssetStudioEngine {
                 sprite_keep_orig_size: true,
                 sprite_show_border: false,
                 sprite_mask_mode: default_mask_mode(),
+                shader_target: None,
             }
         } else {
             serde_json::from_str(&opts_json).map_err(to_napi_err)?
@@ -165,14 +169,27 @@ impl AssetStudioEngine {
             "MaskOnly" => SpriteMaskMode::MaskOnly,
             _ => SpriteMaskMode::Preview,
         };
+        let shader_target = match opts
+            .shader_target
+            .as_deref()
+            .unwrap_or("glsl")
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "hlsl" => SpirvDecompileTarget::Hlsl,
+            "wgsl" => SpirvDecompileTarget::Wgsl,
+            "spirv" | "asm" => SpirvDecompileTarget::SpirvAsm,
+            _ => SpirvDecompileTarget::Glsl,
+        };
         let session = self.session.read();
         let payload = session
-            .get_asset_preview(
+            .get_asset_preview_with_shader_target(
                 asset_id as usize,
                 opts.channels,
                 opts.sprite_keep_orig_size,
                 opts.sprite_show_border,
                 mask_mode,
+                shader_target,
             )
             .map_err(to_napi_err)?;
         serde_json::to_string(&payload).map_err(to_napi_err)

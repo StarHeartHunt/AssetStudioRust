@@ -7,6 +7,7 @@ pub mod mesh_obj;
 pub mod model;
 pub mod session;
 pub mod shader;
+pub mod smolv;
 pub mod sprite;
 pub mod texture;
 

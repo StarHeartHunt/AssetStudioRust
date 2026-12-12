@@ -7,7 +7,7 @@ use crate::exporter::{
 use crate::live2d::{CubismMocInfo, export_live2d_model, try_parse_cubism_moc};
 use crate::mesh_obj::{MeshPreviewData, build_mesh_preview};
 use crate::model::ModelConverter;
-use crate::shader::convert_shader;
+use crate::shader::{SpirvDecompileTarget, convert_shader_with_target};
 use crate::sprite::{
     SpriteMaskMode, add_preview_border, get_sprite_info, render_sprite,
 };
@@ -807,6 +807,26 @@ impl StudioSession {
         sprite_show_border: bool,
         sprite_mask_mode: SpriteMaskMode,
     ) -> Result<PreviewPayload> {
+        self.get_asset_preview_with_shader_target(
+            asset_id,
+            channels,
+            sprite_keep_orig_size,
+            sprite_show_border,
+            sprite_mask_mode,
+            SpirvDecompileTarget::Glsl,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn get_asset_preview_with_shader_target(
+        &self,
+        asset_id: usize,
+        channels: [bool; 4],
+        sprite_keep_orig_size: bool,
+        sprite_show_border: bool,
+        sprite_mask_mode: SpriteMaskMode,
+        shader_target: SpirvDecompileTarget,
+    ) -> Result<PreviewPayload> {
         let item = self
             .export_refs
             .get(asset_id)
@@ -954,7 +974,7 @@ impl StudioSession {
                 })
             }
             ParsedObject::Shader(sh) => Ok(PreviewPayload::Text {
-                content: convert_shader(sh),
+                content: convert_shader_with_target(sh, shader_target),
                 language: "shaderlab".into(),
                 info_lines: vec![format!("Name: {}", sh.display_name())],
             }),
