@@ -1,0 +1,133 @@
+name: Build & Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build (${{ matrix.platform }}-${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows
+            arch: x64
+            rust_target: x86_64-pc-windows-msvc
+            eb_args: --win --x64
+          - os: macos-14
+            platform: macos
+            arch: arm64
+            rust_target: aarch64-apple-darwin
+            eb_args: --mac --arm64
+          - os: macos-14
+            platform: macos
+            arch: x64
+            rust_target: x86_64-apple-darwin
+            eb_args: --mac --x64
+          - os: ubuntu-latest
+            platform: linux
+            arch: x64
+            rust_target: x86_64-unknown-linux-gnu
+            eb_args: --linux --x64
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Rust (${{ matrix.rust_target }})
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.rust_target }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Rust N-API native addon (${{ matrix.rust_target }})
+        run: node scripts/build-native.mjs --release --target ${{ matrix.rust_target }}
+
+      - name: Build Rust CLI (${{ matrix.rust_target }})
+        run: cargo build -p assetstudio-cli --release --locked --target ${{ matrix.rust_target }}
+
+      - name: Build Electron & Nuxt SPA
+        run: pnpm run build
+
+      - name: Package Desktop App (${{ matrix.platform }}-${{ matrix.arch }})
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: pnpm --filter @assetstudio/app exec electron-builder --config electron-builder.yml ${{ matrix.eb_args }}
+
+      - name: Collect release artifacts (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+          Compress-Archive -Path "target\${{ matrix.rust_target }}\release\assetstudio-cli.exe" -DestinationPath "artifacts\assetstudio-cli-windows-${{ matrix.arch }}.zip" -Force
+          Get-ChildItem -Path "app\release" -File | Where-Object { $_.Extension -in ".exe", ".zip" } | Copy-Item -Destination "artifacts\"
+          Get-ChildItem -Path "artifacts"
+
+      - name: Collect release artifacts (macOS / Linux)
+        if: matrix.platform != 'windows'
+        shell: bash
+        run: |
+          mkdir -p artifacts
+          tar -czf "artifacts/assetstudio-cli-${{ matrix.platform }}-${{ matrix.arch }}.tar.gz" -C "target/${{ matrix.rust_target }}/release" assetstudio-cli
+          shopt -s nullglob
+          for f in app/release/*.dmg app/release/*.zip app/release/*.AppImage app/release/*.tar.gz; do
+            cp "$f" artifacts/
+          done
+          ls -lh artifacts/
+
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: AssetStudioRust-${{ matrix.platform }}-${{ matrix.arch }}
+          path: artifacts/*
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-artifacts
+          merge-multiple: true
+
+      - name: List release assets
+        run: ls -lh dist-artifacts/
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: dist-artifacts/*
