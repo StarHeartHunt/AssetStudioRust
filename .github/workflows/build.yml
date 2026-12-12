@@ -26,12 +26,12 @@ jobs:
             arch: x64
             rust_target: x86_64-pc-windows-msvc
             eb_args: --win --x64
-          - os: macos-14
+          - os: macos-latest
             platform: macos
             arch: arm64
             rust_target: aarch64-apple-darwin
             eb_args: --mac --arm64
-          - os: macos-14
+          - os: macos-latest
             platform: macos
             arch: x64
             rust_target: x86_64-apple-darwin
@@ -81,7 +81,7 @@ jobs:
       - name: Package Desktop App (${{ matrix.platform }}-${{ matrix.arch }})
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: pnpm --filter @assetstudio/app exec electron-builder --config electron-builder.yml ${{ matrix.eb_args }}
+        run: pnpm --filter @assetstudio/app exec electron-builder --config electron-builder.yml --publish never ${{ matrix.eb_args }}
 
       - name: Collect release artifacts (Windows)
         if: matrix.platform == 'windows'

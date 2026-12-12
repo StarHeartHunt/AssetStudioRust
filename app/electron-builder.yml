@@ -1,5 +1,6 @@
 appId: com.assetstudiorust.app
 productName: AssetStudioRust
+executableName: assetstudio-rust
 copyright: Copyright © AssetStudioRust Contributors
 directories:
   output: release
