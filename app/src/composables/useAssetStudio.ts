@@ -1,4 +1,4 @@
-import { reactive, computed, ref } from 'vue';
+import { reactive, computed, toRaw, markRaw } from 'vue';
 import type {
   AssetItemDto,
   ClassStructureDto,
@@ -116,6 +116,21 @@ const state = reactive({
 
 let initialized = false;
 
+function toPlain<T>(value: T): T {
+  if (value === null || value === undefined || typeof value !== 'object') {
+    return value;
+  }
+  const raw = toRaw(value);
+  if (Array.isArray(raw)) {
+    return raw.map((item) => toPlain(item)) as unknown as T;
+  }
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    out[k] = toPlain(v);
+  }
+  return out as T;
+}
+
 export function useAssetStudio() {
   const api = () => window.assetStudio;
 
@@ -163,7 +178,7 @@ export function useAssetStudio() {
   }
 
   async function persistUiSetting(key: string, value: unknown) {
-    await api().saveSettings({ [key]: value });
+    await api().saveSettings({ [key]: toPlain(value) });
   }
 
   function setColorTheme(theme: ColorTheme) {
@@ -242,7 +257,7 @@ export function useAssetStudio() {
     state.progressLabel = 'Loading assets...';
     state.statusText = 'Loading...';
     try {
-      const ov: SessionOverview = await api().loadPaths(assetFiles);
+      const ov: SessionOverview = await api().loadPaths(toPlain(assetFiles));
       state.overview = ov;
       state.selectedTypes = ['All'];
       state.selectedAssetIds = new Set();
@@ -266,9 +281,9 @@ export function useAssetStudio() {
         }),
       ]);
 
-      state.scene = scene;
+      state.scene = markRaw(scene);
       state.checkedSceneNodeIds = new Set();
-      state.classStructures = classes;
+      state.classStructures = markRaw(classes);
 
       // Batch fetch metadata (chunked so even huge bundles never stall IPC)
       const map = new Map<number, AssetItemDto>();
@@ -279,8 +294,8 @@ export function useAssetStudio() {
           map.set(item.id, item);
         }
       }
-      state.assetsById = map;
-      state.visibleAssetIds = allIds;
+      state.assetsById = markRaw(map);
+      state.visibleAssetIds = markRaw(allIds);
 
       // Sync gameOptions (in case an .asmo was bundled inside folder)
       state.gameOptions = await api().getGameOptions();
@@ -309,11 +324,11 @@ export function useAssetStudio() {
       const ids = await api().queryAssets({
         search_text: state.searchText,
         filter_mode: state.filterMode,
-        selected_types: state.selectedTypes,
+        selected_types: toPlain(state.selectedTypes),
         sort_column: state.sortColumn,
         reverse_sort: state.reverseSort,
       });
-      state.visibleAssetIds = ids;
+      state.visibleAssetIds = markRaw(ids);
       const trimmed = state.searchText.trim();
       if (trimmed && state.searchHistory[0] !== trimmed) {
         state.searchHistory = [trimmed, ...state.searchHistory.filter((x) => x !== trimmed)].slice(0, 8);
@@ -401,13 +416,13 @@ export function useAssetStudio() {
     state.previewLoading = true;
     try {
       const payload: PreviewPayload = await api().getAssetPreview(assetId, {
-        channels: state.textureChannels,
+        channels: toPlain(state.textureChannels),
         sprite_keep_orig_size: state.spriteKeepOrigSize,
         sprite_show_border: state.spriteShowBorder,
         sprite_mask_mode: state.spriteMaskMode,
       });
       if (state.lastSelectedAssetId === assetId) {
-        state.previewPayload = payload;
+        state.previewPayload = markRaw(payload);
         if (payload.kind === 'Image' && payload.status_hint) {
           state.statusText = payload.status_hint;
         } else if (payload.kind === 'Mesh') {
@@ -431,7 +446,8 @@ export function useAssetStudio() {
     state.dumpLoading = true;
     try {
       if (state.useDumpTreeView) {
-        state.dumpJson = await api().getAssetDumpJson(assetId);
+        const json = await api().getAssetDumpJson(assetId);
+        state.dumpJson = json && typeof json === 'object' ? markRaw(json) : json;
       } else {
         state.dumpText = await api().getAssetDumpText(assetId);
       }
@@ -508,7 +524,7 @@ export function useAssetStudio() {
     state.busy = true;
     state.progressLabel = `Exporting ${ids.length} asset(s)...`;
     try {
-      const summary: ExportSummary = await api().exportAssets(ids, dir, mode);
+      const summary: ExportSummary = await api().exportAssets(toPlain(ids), dir, mode);
       state.statusText = `Finished exporting: ${summary.exported} exported, ${summary.skipped} skipped, ${summary.failed} failed.`;
       if (summary.exported > 0 && state.exportOptions?.open_after_export) {
         await api().openPath(dir);
@@ -531,7 +547,7 @@ export function useAssetStudio() {
     });
     if (!file) return;
     try {
-      await api().exportAssetsXml(ids, file);
+      await api().exportAssetsXml(toPlain(ids), file);
       state.statusText = `Exported ${ids.length} assets to ${file}`;
     } catch (e) {
       state.statusText = `XML export failed: ${e}`;
@@ -550,7 +566,7 @@ export function useAssetStudio() {
     state.busy = true;
     state.progressLabel = `Exporting Animator ${animator.name}...`;
     try {
-      const outPath = await api().exportAnimator(animator.id, state.selectedAnimationClipOrder, dir, asGlb);
+      const outPath = await api().exportAnimator(animator.id, toPlain(state.selectedAnimationClipOrder), dir, asGlb);
       state.statusText = `Exported Animator to ${outPath}`;
       if (state.exportOptions?.open_after_export) {
         await api().openPath(dir);
@@ -568,7 +584,7 @@ export function useAssetStudio() {
     asGlb = false
   ) {
     const checked = Array.from(state.checkedSceneNodeIds);
-    const clips = kind.endsWith('Anims') ? state.selectedAnimationClipOrder : [];
+    const clips = kind.endsWith('Anims') ? toPlain(state.selectedAnimationClipOrder) : [];
     const ext = asGlb ? 'glb' : 'fbx';
 
     if (kind === 'selectedMerge' || kind === 'selectedMergeAnims') {
@@ -623,7 +639,7 @@ export function useAssetStudio() {
     if (!dir) return;
     const selected = Array.from(state.selectedAssetIds).map((id) => state.assetsById.get(id)).filter(Boolean) as AssetItemDto[];
     const mocIds = mode === 'all' ? null : selected.filter((a) => a.is_live2d_model).map((a) => a.id);
-    const clipIds = mode === 'selectedWithClips' ? state.selectedAnimationClipOrder : null;
+    const clipIds = mode === 'selectedWithClips' ? toPlain(state.selectedAnimationClipOrder) : null;
     state.busy = true;
     state.progressLabel = 'Exporting Live2D models...';
     try {
@@ -672,17 +688,19 @@ export function useAssetStudio() {
   }
 
   async function saveStudioOptions(opts: StudioOptions) {
-    state.studioOptions = { ...opts };
-    await api().setStudioOptions(opts);
+    const plain = toPlain(opts);
+    state.studioOptions = { ...plain };
+    await api().setStudioOptions(plain);
   }
 
   async function saveExportOptions(opts: ExportOptions) {
-    state.exportOptions = JSON.parse(JSON.stringify(opts));
-    await api().setExportOptions(opts);
+    const plain = toPlain(opts);
+    state.exportOptions = JSON.parse(JSON.stringify(plain));
+    await api().setExportOptions(plain);
   }
 
   async function saveGameOptions(opts: GameOptions) {
-    await api().setGameOptions(opts);
+    await api().setGameOptions(toPlain(opts));
     state.gameOptions = await api().getGameOptions();
   }
 
