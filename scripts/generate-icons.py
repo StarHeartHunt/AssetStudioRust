@@ -5,7 +5,7 @@ Generate all desktop (macOS .icns, Windows .ico, Linux PNG set) and web
 from a square source logo image.
 
 Usage:
-    python3 scripts/generate-icons.py <source_image>
+    python3 scripts/generate-icons.py [source_image]
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_SOURCE = ROOT / "assets" / "logo-source.jpeg"
 
 APP_BUILD_DIR = ROOT / "app" / "build"
 APP_LINUX_ICONS_DIR = APP_BUILD_DIR / "icons"
@@ -280,9 +281,7 @@ def save_multi_ico(master: Image.Image, sizes: list[int], out_ico: Path) -> None
 
 
 def main() -> None:
-    if len(sys.argv) < 2:
-        raise SystemExit("Usage: python3 scripts/generate-icons.py <source_image>")
-    src_path = Path(sys.argv[1]).resolve()
+    src_path = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else DEFAULT_SOURCE
     if not src_path.exists():
         raise FileNotFoundError(f"Source logo image not found: {src_path}")
 
