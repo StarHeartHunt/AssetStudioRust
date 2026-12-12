@@ -1,6 +1,6 @@
 {
   "name": "@assetstudio/app",
-  "version": "0.20.0",
+  "version": "0.1.0",
   "license": "MIT",
   "description": "AssetStudioRust Desktop App (Rust Core + Electron + Nuxt 4)",
   "author": "AssetStudioRust Contributors",
