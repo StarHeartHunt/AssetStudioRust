@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
-import { ChevronRight, ChevronDown, Box, Folder } from 'lucide-vue-next'
+import { ChevronRight, ChevronDown, Box, Folder } from '@lucide/vue'
 import type { AssetItemDto } from '~/types/assetstudio'
 
 const {

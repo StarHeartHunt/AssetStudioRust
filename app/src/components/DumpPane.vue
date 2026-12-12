@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount } from 'vue'
-import { Copy, ChevronsUpDown, ChevronsDownUp } from 'lucide-vue-next'
+import { Copy, ChevronsUpDown, ChevronsDownUp } from '@lucide/vue'
 
 const { state, persistUiSetting, loadDump } = useAssetStudio()
 

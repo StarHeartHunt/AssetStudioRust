@@ -99,7 +99,7 @@ jobs:
         run: pnpm --filter @assetstudio/app exec nuxt prepare && pnpm run lint
 
       - name: Typecheck Electron main & preload
-        run: pnpm --filter @assetstudio/app exec tsc --noEmit --target es2022 --module nodenext --moduleResolution nodenext --strict --skipLibCheck electron/main.ts electron/preload.ts
+        run: pnpm --filter @assetstudio/app exec tsc --ignoreConfig --noEmit --target es2022 --module nodenext --moduleResolution nodenext --strict --skipLibCheck electron/main.ts electron/preload.ts
 
   build:
     name: Build (${{ matrix.platform }}-${{ matrix.arch }})

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { X, FolderOpen } from 'lucide-vue-next'
+import { X, FolderOpen } from '@lucide/vue'
 import type { StudioOptions } from '~/types/assetstudio'
 
 const { state, isWeb, saveStudioOptions, selectAssemblyFolder } = useAssetStudio()

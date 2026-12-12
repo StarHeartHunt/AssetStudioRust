@@ -19,7 +19,7 @@ AssetStudioRust/
 │   └── assetstudio-cli/      # CLI aligned with AssetStudioModCLI
 ├── app/                      # @assetstudio/app (Electron + Web WASM + Nuxt 4 + Vue 3 workspace package)
 │   ├── electron/             # Main process (app:// protocol + IPC + N-API host) & Preload bridge
-│   ├── src/                  # Nuxt 4 SPA (Vue 3, @tanstack/vue-virtual, Three.js, lucide-vue-next, WASM Web Worker)
+│   ├── src/                  # Nuxt 4 SPA (Vue 3, @tanstack/vue-virtual, Three.js, @lucide/vue, WASM Web Worker)
 │   ├── native/               # Built N-API binary (assetstudio_napi.node)
 │   ├── public/wasm/          # Built WebAssembly engine (assetstudio_wasm.js + assetstudio_wasm_bg.wasm)
 │   ├── nuxt.config.ts

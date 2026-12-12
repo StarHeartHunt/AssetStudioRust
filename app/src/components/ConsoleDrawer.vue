@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch, nextTick } from 'vue'
-import { Trash2, Copy, X } from 'lucide-vue-next'
+import { Trash2, Copy, X } from '@lucide/vue'
 
 const { state, persistUiSetting } = useAssetStudio()
 

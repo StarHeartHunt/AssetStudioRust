@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { X } from 'lucide-vue-next'
+import { X } from '@lucide/vue'
 import type { GameOptions } from '~/types/assetstudio'
 
 const { state, saveGameOptions } = useAssetStudio()

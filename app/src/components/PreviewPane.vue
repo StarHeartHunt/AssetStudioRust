@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onBeforeUnmount } from 'vue'
-import { ZoomIn, ZoomOut, Maximize, Copy, FolderOpen, FileUp, Sparkles } from 'lucide-vue-next'
+import { ZoomIn, ZoomOut, Maximize, Copy, FolderOpen, FileUp, Sparkles } from '@lucide/vue'
 import type { SpriteMaskMode } from '~/types/assetstudio'
 
 const { state, isWeb, loadPreview, loadPaths, jumpToAssets, runExportLive2D } = useAssetStudio()

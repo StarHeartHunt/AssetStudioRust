@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
-import { Play, Pause, Square, Volume2, VolumeX, Repeat } from 'lucide-vue-next'
+import { Play, Pause, Square, Volume2, VolumeX, Repeat } from '@lucide/vue'
 import type { AudioInfo } from '~/types/assetstudio'
 
 const props = defineProps<{
