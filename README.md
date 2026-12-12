@@ -23,8 +23,7 @@ AssetStudioRust/
 │   └── package.json
 └── scripts/
     ├── build-native.mjs      # Builds assetstudio-napi -> app/native/assetstudio_napi.node
-    ├── build-electron.mjs    # Bundles app/electron/{main,preload}.ts -> app/dist-electron/
-    └── ensure-electron.mjs   # Postinstall guard for Electron binary extraction
+    └── build-electron.mjs    # Bundles app/electron/{main,preload}.ts -> app/dist-electron/
 ```
 
 ## Key Features

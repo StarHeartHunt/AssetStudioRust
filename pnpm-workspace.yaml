@@ -2,7 +2,6 @@ packages:
   - 'app'
 
 allowBuilds:
-  electron: true
   esbuild: true
   electron-winstaller: false
   simple-git-hooks: false

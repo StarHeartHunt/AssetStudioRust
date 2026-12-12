@@ -3,10 +3,10 @@
   "version": "0.20.0",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@12.16.1",
   "description": "AssetStudioRust - Rust core + Electron (Nuxt 4 / Vue 3) monorepo workspace",
   "scripts": {
     "prepare": "simple-git-hooks",
-    "postinstall": "node scripts/ensure-electron.mjs",
     "build:native": "node scripts/build-native.mjs",
     "build:cli": "cargo build -p assetstudio-cli --release",
     "test:rust": "cargo test --workspace",
