@@ -1,10 +1,7 @@
 export default defineNuxtConfig({
-  compatibilityDate: '2025-05-01',
-  srcDir: 'src/',
+  modules: ['@nuxt/eslint'],
   ssr: false,
-  telemetry: false,
   devtools: { enabled: false },
-  css: ['~/styles/app.css'],
   app: {
     head: {
       title: 'AssetStudioRust v0.20.0',
@@ -13,16 +10,28 @@ export default defineNuxtConfig({
         { name: 'viewport', content: 'width=device-width, initial-scale=1' },
         {
           'http-equiv': 'Content-Security-Policy',
-          content:
-            "default-src 'self' app: http://localhost:* ws://localhost:* data: blob:; script-src 'self' 'unsafe-inline' app: http://localhost:*; style-src 'self' 'unsafe-inline' app: http://localhost:*; img-src 'self' app: data: blob:; media-src 'self' app: data: blob:; font-src 'self' app: data: blob:;",
-        },
-      ],
-    },
+          'content':
+            'default-src \'self\' app: http://localhost:* ws://localhost:* data: blob:; script-src \'self\' \'unsafe-inline\' app: http://localhost:*; style-src \'self\' \'unsafe-inline\' app: http://localhost:*; img-src \'self\' app: data: blob:; media-src \'self\' app: data: blob:; font-src \'self\' app: data: blob:;'
+        }
+      ]
+    }
+  },
+  css: ['~/styles/app.css'],
+  srcDir: 'src/',
+  compatibilityDate: '2025-05-01',
+  vite: {
+    clearScreen: false
   },
   typescript: {
-    strict: true,
+    strict: true
   },
-  vite: {
-    clearScreen: false,
-  },
-});
+  telemetry: false,
+  eslint: {
+    config: {
+      stylistic: {
+        commaDangle: 'never',
+        braceStyle: '1tbs'
+      }
+    }
+  }
+})

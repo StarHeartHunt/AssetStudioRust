@@ -1,11 +1,11 @@
-import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 
 const api = {
   getPathForFile: (file: File): string => webUtils.getPathForFile(file),
-  openFiles: (opts?: { title?: string; filters?: Array<{ name: string; extensions: string[] }>; multi?: boolean }) =>
+  openFiles: (opts?: { title?: string, filters?: Array<{ name: string, extensions: string[] }>, multi?: boolean }) =>
     ipcRenderer.invoke('dialog:openFiles', opts) as Promise<string[]>,
   openFolder: (title?: string) => ipcRenderer.invoke('dialog:openFolder', title) as Promise<string | null>,
-  saveFile: (opts: { title?: string; defaultPath?: string; filters?: Array<{ name: string; extensions: string[] }> }) =>
+  saveFile: (opts: { title?: string, defaultPath?: string, filters?: Array<{ name: string, extensions: string[] }> }) =>
     ipcRenderer.invoke('dialog:saveFile', opts) as Promise<string | null>,
   openPath: (targetPath: string) => ipcRenderer.invoke('shell:openPath', targetPath) as Promise<void>,
   showItemInFolder: (targetPath: string) => ipcRenderer.invoke('shell:showItemInFolder', targetPath) as Promise<void>,
@@ -58,9 +58,9 @@ const api = {
   extractArchives: (inputPaths: string[], outputDir: string, isFolder: boolean) =>
     ipcRenderer.invoke('engine:extractArchives', inputPaths, outputDir, isFolder) as Promise<number>,
   getLogs: () => ipcRenderer.invoke('engine:getLogs'),
-  clearLogs: () => ipcRenderer.invoke('engine:clearLogs'),
-};
+  clearLogs: () => ipcRenderer.invoke('engine:clearLogs')
+}
 
-contextBridge.exposeInMainWorld('assetStudio', api);
+contextBridge.exposeInMainWorld('assetStudio', api)
 
-export type AssetStudioApi = typeof api;
+export type AssetStudioApi = typeof api

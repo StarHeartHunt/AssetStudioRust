@@ -1,4 +1,4 @@
-import { reactive, computed, toRaw, markRaw } from 'vue';
+import { reactive, computed, toRaw, markRaw } from 'vue'
 import type {
   AssetItemDto,
   ClassStructureDto,
@@ -13,8 +13,8 @@ import type {
   SessionOverview,
   SortColumn,
   SpriteMaskMode,
-  StudioOptions,
-} from '~/types/assetstudio';
+  StudioOptions
+} from '~/types/assetstudio'
 
 const EMPTY_OVERVIEW: SessionOverview = {
   product_name: '',
@@ -24,8 +24,8 @@ const EMPTY_OVERVIEW: SessionOverview = {
   file_count: 0,
   asset_count: 0,
   available_types: [],
-  has_live2d_models: false,
-};
+  has_live2d_models: false
+}
 
 const state = reactive({
   overview: { ...EMPTY_OVERVIEW } as SessionOverview,
@@ -94,14 +94,14 @@ const state = reactive({
     parse_by_typetree: true,
     mesh_pre_processing: false,
     decompress_to_disk: false,
-    custom_cache_path: null,
+    custom_cache_path: null
   } as StudioOptions,
   exportOptions: null as ExportOptions | null,
   gameOptions: {
     custom_unity_version: null,
     custom_block_info_compression: 'Auto',
     custom_block_compression: 'Auto',
-    tuanjie_mesh_parsing_mode: 'Auto',
+    tuanjie_mesh_parsing_mode: 'Auto'
   } as GameOptions,
   assemblyFolder: null as string | null,
 
@@ -112,162 +112,162 @@ const state = reactive({
   logs: [] as LogEntry[],
 
   // Dialogs
-  openDialog: null as null | 'studio' | 'export' | 'game' | 'about',
-});
+  openDialog: null as null | 'studio' | 'export' | 'game' | 'about'
+})
 
-let initialized = false;
+let initialized = false
 
 function toPlain<T>(value: T): T {
   if (value === null || value === undefined || typeof value !== 'object') {
-    return value;
+    return value
   }
-  const raw = toRaw(value);
+  const raw = toRaw(value)
   if (Array.isArray(raw)) {
-    return raw.map((item) => toPlain(item)) as unknown as T;
+    return raw.map(item => toPlain(item)) as unknown as T
   }
-  const out: Record<string, unknown> = {};
+  const out: Record<string, unknown> = {}
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-    out[k] = toPlain(v);
+    out[k] = toPlain(v)
   }
-  return out as T;
+  return out as T
 }
 
 export function useAssetStudio() {
-  const api = () => window.assetStudio;
+  const api = () => window.assetStudio
 
   const effectiveTheme = computed<'light' | 'dark'>(() => {
     if (state.colorTheme === 'light' || state.colorTheme === 'dark') {
-      return state.colorTheme;
+      return state.colorTheme
     }
     if (typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-      return 'dark';
+      return 'dark'
     }
-    return 'light';
-  });
+    return 'light'
+  })
 
   function applyTheme() {
     if (typeof document !== 'undefined') {
-      document.documentElement.setAttribute('data-theme', effectiveTheme.value);
+      document.documentElement.setAttribute('data-theme', effectiveTheme.value)
     }
   }
 
   async function init() {
-    if (initialized || typeof window === 'undefined' || !window.assetStudio) return;
-    initialized = true;
+    if (initialized || typeof window === 'undefined' || !window.assetStudio) return
+    initialized = true
     try {
       const [saved, studioOpts, exportOpts, gameOpts, asmDir] = await Promise.all([
         api().loadSettings(),
         api().getStudioOptions(),
         api().getExportOptions(),
         api().getGameOptions(),
-        api().getAssemblyFolder(),
-      ]);
-      state.studioOptions = studioOpts;
-      state.exportOptions = exportOpts;
-      state.gameOptions = gameOpts;
-      state.assemblyFolder = asmDir;
-      if (typeof saved.enablePreview === 'boolean') state.enablePreview = saved.enablePreview;
-      if (typeof saved.displayInfo === 'boolean') state.displayInfo = saved.displayInfo;
-      if (typeof saved.autoplayAudio === 'boolean') state.autoplayAudio = saved.autoplayAudio;
-      if (typeof saved.useDumpTreeView === 'boolean') state.useDumpTreeView = saved.useDumpTreeView;
-      if (typeof saved.showConsole === 'boolean') state.showConsole = saved.showConsole;
-      if (typeof saved.colorTheme === 'string') state.colorTheme = saved.colorTheme as ColorTheme;
-      applyTheme();
+        api().getAssemblyFolder()
+      ])
+      state.studioOptions = studioOpts
+      state.exportOptions = exportOpts
+      state.gameOptions = gameOpts
+      state.assemblyFolder = asmDir
+      if (typeof saved.enablePreview === 'boolean') state.enablePreview = saved.enablePreview
+      if (typeof saved.displayInfo === 'boolean') state.displayInfo = saved.displayInfo
+      if (typeof saved.autoplayAudio === 'boolean') state.autoplayAudio = saved.autoplayAudio
+      if (typeof saved.useDumpTreeView === 'boolean') state.useDumpTreeView = saved.useDumpTreeView
+      if (typeof saved.showConsole === 'boolean') state.showConsole = saved.showConsole
+      if (typeof saved.colorTheme === 'string') state.colorTheme = saved.colorTheme as ColorTheme
+      applyTheme()
     } catch (e) {
-      state.statusText = `Init error: ${e}`;
+      state.statusText = `Init error: ${e}`
     }
   }
 
   async function persistUiSetting(key: string, value: unknown) {
-    await api().saveSettings({ [key]: toPlain(value) });
+    await api().saveSettings({ [key]: toPlain(value) })
   }
 
   function setColorTheme(theme: ColorTheme) {
-    state.colorTheme = theme;
-    applyTheme();
-    void persistUiSetting('colorTheme', theme);
+    state.colorTheme = theme
+    applyTheme()
+    void persistUiSetting('colorTheme', theme)
   }
 
   async function refreshLogs() {
     try {
-      state.logs = await api().getLogs();
+      state.logs = await api().getLogs()
     } catch {
       // ignore
     }
   }
 
   async function updateWindowTitle() {
-    const ov = state.overview;
+    const ov = state.overview
     if (ov.file_count === 0) {
-      await api().setTitle('AssetStudioRust v0.20.0');
-      return;
+      await api().setTitle('AssetStudioRust v0.20.0')
+      return
     }
-    const tj = ov.is_tuanjie ? ' - Tuanjie Engine' : '';
+    const tj = ov.is_tuanjie ? ' - Tuanjie Engine' : ''
     await api().setTitle(
       `AssetStudioRust v0.20.0 - ${ov.product_name || 'no productName'} - ${ov.unity_version} - ${ov.target_platform}${tj}`
-    );
+    )
   }
 
   async function resetSession() {
-    await api().clear();
-    state.overview = { ...EMPTY_OVERVIEW };
-    state.assetsById = new Map();
-    state.visibleAssetIds = [];
-    state.selectedAssetIds = new Set();
-    state.selectedAnimationClipOrder = [];
-    state.lastSelectedAssetId = null;
-    state.lastClickedAssetRowIdx = null;
-    state.scene = { roots: [], nodes: [] };
-    state.checkedSceneNodeIds = new Set();
-    state.selectedSceneNodeId = null;
-    state.classStructures = [];
-    state.selectedClassId = null;
-    state.selectedTypes = ['All'];
-    state.searchText = '';
-    state.regexError = null;
-    state.sortColumn = null;
-    state.reverseSort = false;
-    state.previewPayload = null;
-    state.dumpText = '';
-    state.dumpJson = null;
-    state.statusText = 'Ready to go';
-    await updateWindowTitle();
+    await api().clear()
+    state.overview = { ...EMPTY_OVERVIEW }
+    state.assetsById = new Map()
+    state.visibleAssetIds = []
+    state.selectedAssetIds = new Set()
+    state.selectedAnimationClipOrder = []
+    state.lastSelectedAssetId = null
+    state.lastClickedAssetRowIdx = null
+    state.scene = { roots: [], nodes: [] }
+    state.checkedSceneNodeIds = new Set()
+    state.selectedSceneNodeId = null
+    state.classStructures = []
+    state.selectedClassId = null
+    state.selectedTypes = ['All']
+    state.searchText = ''
+    state.regexError = null
+    state.sortColumn = null
+    state.reverseSort = false
+    state.previewPayload = null
+    state.dumpText = ''
+    state.dumpJson = null
+    state.statusText = 'Ready to go'
+    await updateWindowTitle()
   }
 
   async function loadPaths(paths: string[]) {
-    if (!paths.length) return;
+    if (!paths.length) return
     // Check if only .asmo files were dropped/selected
-    const asmoFiles = paths.filter((p) => p.toLowerCase().endsWith('.asmo'));
-    const assetFiles = paths.filter((p) => !p.toLowerCase().endsWith('.asmo'));
+    const asmoFiles = paths.filter(p => p.toLowerCase().endsWith('.asmo'))
+    const assetFiles = paths.filter(p => !p.toLowerCase().endsWith('.asmo'))
 
     if (asmoFiles.length > 0) {
       for (const f of asmoFiles) {
         try {
-          state.gameOptions = await api().loadAsmoFile(f);
+          state.gameOptions = await api().loadAsmoFile(f)
         } catch (e) {
-          state.statusText = `Failed to load .asmo: ${e}`;
+          state.statusText = `Failed to load .asmo: ${e}`
         }
       }
       if (assetFiles.length === 0) {
-        state.statusText = `Loaded ${asmoFiles.length} Game Options (.asmo) file(s).`;
-        return;
+        state.statusText = `Loaded ${asmoFiles.length} Game Options (.asmo) file(s).`
+        return
       }
     }
 
-    state.busy = true;
-    state.progressLabel = 'Loading assets...';
-    state.statusText = 'Loading...';
+    state.busy = true
+    state.progressLabel = 'Loading assets...'
+    state.statusText = 'Loading...'
     try {
-      const ov: SessionOverview = await api().loadPaths(toPlain(assetFiles));
-      state.overview = ov;
-      state.selectedTypes = ['All'];
-      state.selectedAssetIds = new Set();
-      state.selectedAnimationClipOrder = [];
-      state.lastSelectedAssetId = null;
-      state.selectedClassId = null;
-      state.previewPayload = null;
-      state.dumpText = '';
-      state.dumpJson = null;
+      const ov: SessionOverview = await api().loadPaths(toPlain(assetFiles))
+      state.overview = ov
+      state.selectedTypes = ['All']
+      state.selectedAssetIds = new Set()
+      state.selectedAnimationClipOrder = []
+      state.lastSelectedAssetId = null
+      state.selectedClassId = null
+      state.previewPayload = null
+      state.dumpText = ''
+      state.dumpJson = null
 
       // Load scene hierarchy & classes & all asset metadata
       const [scene, classes, allIds] = await Promise.all([
@@ -278,306 +278,306 @@ export function useAssetStudio() {
           filter_mode: 'Include',
           selected_types: [],
           sort_column: null,
-          reverse_sort: false,
-        }),
-      ]);
+          reverse_sort: false
+        })
+      ])
 
-      state.scene = markRaw(scene);
-      state.checkedSceneNodeIds = new Set();
-      state.classStructures = markRaw(classes);
+      state.scene = markRaw(scene)
+      state.checkedSceneNodeIds = new Set()
+      state.classStructures = markRaw(classes)
 
       // Batch fetch metadata (chunked so even huge bundles never stall IPC)
-      const map = new Map<number, AssetItemDto>();
-      const CHUNK = 5000;
+      const map = new Map<number, AssetItemDto>()
+      const CHUNK = 5000
       for (let i = 0; i < allIds.length; i += CHUNK) {
-        const batch: AssetItemDto[] = await api().getAssetsByIds(allIds.slice(i, i + CHUNK));
+        const batch: AssetItemDto[] = await api().getAssetsByIds(allIds.slice(i, i + CHUNK))
         for (const item of batch) {
-          map.set(item.id, item);
+          map.set(item.id, item)
         }
       }
-      state.assetsById = markRaw(map);
-      state.visibleAssetIds = markRaw(allIds);
+      state.assetsById = markRaw(map)
+      state.visibleAssetIds = markRaw(allIds)
 
       // Sync gameOptions (in case an .asmo was bundled inside folder)
-      state.gameOptions = await api().getGameOptions();
-      await refreshLogs();
-      await updateWindowTitle();
+      state.gameOptions = await api().getGameOptions()
+      await refreshLogs()
+      await updateWindowTitle()
 
-      const hasWarnings = state.logs.some((l) => l.level === 'Warning' || l.level === 'Error');
+      const hasWarnings = state.logs.some(l => l.level === 'Warning' || l.level === 'Error')
       state.statusText = `Loaded ${ov.file_count} file(s), ${ov.asset_count} asset(s).${
         hasWarnings ? ' Some warnings occurred — see Console Logger.' : ''
-      }`;
+      }`
       if (ov.asset_count > 0) {
-        state.leftTab = 'assets';
+        state.leftTab = 'assets'
       }
     } catch (e) {
-      state.statusText = `Load failed: ${e}`;
-      await refreshLogs();
+      state.statusText = `Load failed: ${e}`
+      await refreshLogs()
     } finally {
-      state.busy = false;
-      state.progressLabel = '';
+      state.busy = false
+      state.progressLabel = ''
     }
   }
 
   async function applyFilterAndSort() {
-    state.regexError = null;
+    state.regexError = null
     try {
       const ids = await api().queryAssets({
         search_text: state.searchText,
         filter_mode: state.filterMode,
         selected_types: toPlain(state.selectedTypes),
         sort_column: state.sortColumn,
-        reverse_sort: state.reverseSort,
-      });
-      state.visibleAssetIds = markRaw(ids);
-      const trimmed = state.searchText.trim();
+        reverse_sort: state.reverseSort
+      })
+      state.visibleAssetIds = markRaw(ids)
+      const trimmed = state.searchText.trim()
       if (trimmed && state.searchHistory[0] !== trimmed) {
-        state.searchHistory = [trimmed, ...state.searchHistory.filter((x) => x !== trimmed)].slice(0, 8);
+        state.searchHistory = [trimmed, ...state.searchHistory.filter(x => x !== trimmed)].slice(0, 8)
       }
     } catch (e) {
-      state.regexError = String(e);
-      state.statusText = `Filter error: ${e}`;
+      state.regexError = String(e)
+      state.statusText = `Filter error: ${e}`
     }
   }
 
   function toggleFilterType(typeName: string) {
     if (typeName === 'All') {
-      state.selectedTypes = ['All'];
+      state.selectedTypes = ['All']
     } else {
-      let next = state.selectedTypes.filter((t) => t !== 'All');
+      let next = state.selectedTypes.filter(t => t !== 'All')
       if (next.includes(typeName)) {
-        next = next.filter((t) => t !== typeName);
+        next = next.filter(t => t !== typeName)
       } else {
         // Mutual exclusion between MonoBehaviour and MonoBehaviour (Live2D Model)
         if (typeName === 'MonoBehaviour') {
-          next = next.filter((t) => t !== 'MonoBehaviour (Live2D Model)');
+          next = next.filter(t => t !== 'MonoBehaviour (Live2D Model)')
         } else if (typeName === 'MonoBehaviour (Live2D Model)') {
-          next = next.filter((t) => t !== 'MonoBehaviour');
+          next = next.filter(t => t !== 'MonoBehaviour')
         }
-        next.push(typeName);
+        next.push(typeName)
       }
-      state.selectedTypes = next.length === 0 ? ['All'] : next;
+      state.selectedTypes = next.length === 0 ? ['All'] : next
     }
-    void applyFilterAndSort();
+    void applyFilterAndSort()
   }
 
   function sortByColumn(col: SortColumn) {
     if (state.sortColumn === col) {
-      state.reverseSort = !state.reverseSort;
+      state.reverseSort = !state.reverseSort
     } else {
-      state.sortColumn = col;
-      state.reverseSort = false;
+      state.sortColumn = col
+      state.reverseSort = false
     }
-    state.selectedAssetIds = new Set();
-    state.selectedAnimationClipOrder = [];
-    void applyFilterAndSort();
+    state.selectedAssetIds = new Set()
+    state.selectedAnimationClipOrder = []
+    void applyFilterAndSort()
   }
 
   function selectAssets(newSet: Set<number>, primaryId: number | null) {
     // Preserve exact user click order for AnimationClips (AssetStudioMod!)
-    const prev = state.selectedAssetIds;
-    const added: number[] = [];
+    const prev = state.selectedAssetIds
+    const added: number[] = []
     for (const id of newSet) {
-      if (!prev.has(id)) added.push(id);
+      if (!prev.has(id)) added.push(id)
     }
-    state.selectedAnimationClipOrder = state.selectedAnimationClipOrder.filter((id) => newSet.has(id));
+    state.selectedAnimationClipOrder = state.selectedAnimationClipOrder.filter(id => newSet.has(id))
     for (const id of added) {
-      const item = state.assetsById.get(id);
+      const item = state.assetsById.get(id)
       if (item?.type_string === 'AnimationClip') {
-        state.selectedAnimationClipOrder.push(id);
+        state.selectedAnimationClipOrder.push(id)
       }
     }
 
-    state.selectedAssetIds = newSet;
-    state.selectedClassId = null;
+    state.selectedAssetIds = newSet
+    state.selectedClassId = null
 
     if (newSet.size > 1) {
-      state.statusText = `Selected ${newSet.size} assets.`;
+      state.statusText = `Selected ${newSet.size} assets.`
     }
 
     if (primaryId !== null && primaryId !== state.lastSelectedAssetId) {
-      state.lastSelectedAssetId = primaryId;
-      void refreshRightPaneForAsset(primaryId);
+      state.lastSelectedAssetId = primaryId
+      void refreshRightPaneForAsset(primaryId)
     }
   }
 
   async function refreshRightPaneForAsset(assetId: number) {
     if (state.rightTab === 'preview') {
-      await loadPreview(assetId);
+      await loadPreview(assetId)
     } else {
-      await loadDump(assetId);
+      await loadDump(assetId)
     }
   }
 
   async function loadPreview(assetId: number) {
     if (!state.enablePreview) {
-      state.previewPayload = null;
-      return;
+      state.previewPayload = null
+      return
     }
-    state.previewLoading = true;
+    state.previewLoading = true
     try {
       const payload: PreviewPayload = await api().getAssetPreview(assetId, {
         channels: toPlain(state.textureChannels),
         sprite_keep_orig_size: state.spriteKeepOrigSize,
         sprite_show_border: state.spriteShowBorder,
         sprite_mask_mode: state.spriteMaskMode,
-        shader_target: state.shaderTarget,
-      });
+        shader_target: state.shaderTarget
+      })
       if (state.lastSelectedAssetId === assetId) {
-        state.previewPayload = markRaw(payload);
+        state.previewPayload = markRaw(payload)
         if (payload.kind === 'Image' && payload.status_hint) {
-          state.statusText = payload.status_hint;
+          state.statusText = payload.status_hint
         } else if (payload.kind === 'Mesh') {
-          state.statusText =
-            "Left-Drag: Rotate | Right-Drag: Pan | Wheel: Zoom | 'Ctrl'+'W': Wireframe | 'Ctrl'+'S': Shade | 'Ctrl'+'N': Normals";
+          state.statusText
+            = 'Left-Drag: Rotate | Right-Drag: Pan | Wheel: Zoom | \'Ctrl\'+\'W\': Wireframe | \'Ctrl\'+\'S\': Shade | \'Ctrl\'+\'N\': Normals'
         } else if (payload.kind === 'Live2D') {
-          state.statusText = 'Can be exported as Live2D Cubism model.';
+          state.statusText = 'Can be exported as Live2D Cubism model.'
         } else if (payload.kind === 'None' && payload.message) {
-          state.statusText = payload.message;
+          state.statusText = payload.message
         }
       }
     } catch (e) {
-      state.previewPayload = { kind: 'None', message: `Preview failed: ${e}`, info_lines: [] };
-      state.statusText = `Preview error: ${e}`;
+      state.previewPayload = { kind: 'None', message: `Preview failed: ${e}`, info_lines: [] }
+      state.statusText = `Preview error: ${e}`
     } finally {
-      state.previewLoading = false;
+      state.previewLoading = false
     }
   }
 
   async function loadDump(assetId: number) {
-    state.dumpLoading = true;
+    state.dumpLoading = true
     try {
       if (state.useDumpTreeView) {
-        const json = await api().getAssetDumpJson(assetId);
-        state.dumpJson = json && typeof json === 'object' ? markRaw(json) : json;
+        const json = await api().getAssetDumpJson(assetId)
+        state.dumpJson = json && typeof json === 'object' ? markRaw(json) : json
       } else {
-        state.dumpText = await api().getAssetDumpText(assetId);
+        state.dumpText = await api().getAssetDumpText(assetId)
       }
     } catch (e) {
-      state.dumpText = `Dump error: ${e}`;
-      state.dumpJson = null;
+      state.dumpText = `Dump error: ${e}`
+      state.dumpJson = null
     } finally {
-      state.dumpLoading = false;
+      state.dumpLoading = false
     }
   }
 
   function switchRightTab(tab: 'preview' | 'dump') {
-    state.rightTab = tab;
+    state.rightTab = tab
     if (state.lastSelectedAssetId !== null) {
-      void refreshRightPaneForAsset(state.lastSelectedAssetId);
+      void refreshRightPaneForAsset(state.lastSelectedAssetId)
     }
   }
 
   function selectClassStructure(classId: number) {
-    state.selectedClassId = classId;
-    state.lastSelectedAssetId = null;
-    state.rightTab = 'preview';
+    state.selectedClassId = classId
+    state.lastSelectedAssetId = null
+    state.rightTab = 'preview'
   }
 
   function toggleSceneNodeCheck(nodeId: number, checked: boolean) {
-    const next = new Set(state.checkedSceneNodeIds);
+    const next = new Set(state.checkedSceneNodeIds)
     const walk = (id: number) => {
-      if (checked) next.add(id);
-      else next.delete(id);
-      const node = state.scene.nodes[id];
+      if (checked) next.add(id)
+      else next.delete(id)
+      const node = state.scene.nodes[id]
       if (node) {
-        for (const ch of node.children) walk(ch);
+        for (const ch of node.children) walk(ch)
       }
-    };
-    walk(nodeId);
-    state.checkedSceneNodeIds = next;
-    state.statusText = `Selected ${next.size} object(s).`;
+    }
+    walk(nodeId)
+    state.checkedSceneNodeIds = next
+    state.statusText = `Selected ${next.size} object(s).`
   }
 
   function checkAllSceneNodes(checked: boolean) {
     if (!checked) {
-      state.checkedSceneNodeIds = new Set();
-      state.statusText = 'Selected 0 object(s).';
-      return;
+      state.checkedSceneNodeIds = new Set()
+      state.statusText = 'Selected 0 object(s).'
+      return
     }
-    const next = new Set<number>();
+    const next = new Set<number>()
     for (const n of state.scene.nodes) {
-      next.add(n.id);
+      next.add(n.id)
     }
-    state.checkedSceneNodeIds = next;
-    state.statusText = `Selected ${next.size} object(s).`;
+    state.checkedSceneNodeIds = next
+    state.statusText = `Selected ${next.size} object(s).`
   }
 
   function jumpToAssets(ids: number[]) {
-    if (ids.length === 0) return;
-    state.leftTab = 'assets';
-    selectAssets(new Set(ids), ids[0] ?? null);
+    if (ids.length === 0) return
+    state.leftTab = 'assets'
+    selectAssets(new Set(ids), ids[0] ?? null)
   }
 
   function jumpToSceneNode(nodeId: number) {
-    state.leftTab = 'scene';
-    state.selectedSceneNodeId = nodeId;
+    state.leftTab = 'scene'
+    state.selectedSceneNodeId = nodeId
   }
 
   // Export Actions
   async function runExport(scope: 'all' | 'filtered' | 'selected', mode: 'convert' | 'raw' | 'dump' | 'jsondump') {
-    const ids = getScopeIds(scope);
+    const ids = getScopeIds(scope)
     if (ids.length === 0) {
-      state.statusText = 'No assets to export.';
-      return;
+      state.statusText = 'No assets to export.'
+      return
     }
-    const dir = await api().openFolder(`Export ${scope} assets (${mode})`);
-    if (!dir) return;
-    state.busy = true;
-    state.progressLabel = `Exporting ${ids.length} asset(s)...`;
+    const dir = await api().openFolder(`Export ${scope} assets (${mode})`)
+    if (!dir) return
+    state.busy = true
+    state.progressLabel = `Exporting ${ids.length} asset(s)...`
     try {
-      const summary: ExportSummary = await api().exportAssets(toPlain(ids), dir, mode);
-      state.statusText = `Finished exporting: ${summary.exported} exported, ${summary.skipped} skipped, ${summary.failed} failed.`;
+      const summary: ExportSummary = await api().exportAssets(toPlain(ids), dir, mode)
+      state.statusText = `Finished exporting: ${summary.exported} exported, ${summary.skipped} skipped, ${summary.failed} failed.`
       if (summary.exported > 0 && state.exportOptions?.open_after_export) {
-        await api().openPath(dir);
+        await api().openPath(dir)
       }
     } catch (e) {
-      state.statusText = `Export failed: ${e}`;
+      state.statusText = `Export failed: ${e}`
     } finally {
-      state.busy = false;
-      state.progressLabel = '';
+      state.busy = false
+      state.progressLabel = ''
     }
   }
 
   async function runExportXml(scope: 'all' | 'filtered' | 'selected') {
-    const ids = getScopeIds(scope);
-    if (ids.length === 0) return;
+    const ids = getScopeIds(scope)
+    if (ids.length === 0) return
     const file = await api().saveFile({
       title: 'Export Asset List to XML',
       defaultPath: 'assets.xml',
-      filters: [{ name: 'XML File', extensions: ['xml'] }],
-    });
-    if (!file) return;
+      filters: [{ name: 'XML File', extensions: ['xml'] }]
+    })
+    if (!file) return
     try {
-      await api().exportAssetsXml(toPlain(ids), file);
-      state.statusText = `Exported ${ids.length} assets to ${file}`;
+      await api().exportAssetsXml(toPlain(ids), file)
+      state.statusText = `Exported ${ids.length} assets to ${file}`
     } catch (e) {
-      state.statusText = `XML export failed: ${e}`;
+      state.statusText = `XML export failed: ${e}`
     }
   }
 
   async function runExportAnimator(asGlb = false) {
-    const selected = Array.from(state.selectedAssetIds).map((id) => state.assetsById.get(id)).filter(Boolean) as AssetItemDto[];
-    const animator = selected.find((a) => a.type_string === 'Animator');
+    const selected = Array.from(state.selectedAssetIds).map(id => state.assetsById.get(id)).filter(Boolean) as AssetItemDto[]
+    const animator = selected.find(a => a.type_string === 'Animator')
     if (!animator) {
-      state.statusText = 'Select an Animator asset first.';
-      return;
+      state.statusText = 'Select an Animator asset first.'
+      return
     }
-    const dir = await api().openFolder('Select export folder for Animator');
-    if (!dir) return;
-    state.busy = true;
-    state.progressLabel = `Exporting Animator ${animator.name}...`;
+    const dir = await api().openFolder('Select export folder for Animator')
+    if (!dir) return
+    state.busy = true
+    state.progressLabel = `Exporting Animator ${animator.name}...`
     try {
-      const outPath = await api().exportAnimator(animator.id, toPlain(state.selectedAnimationClipOrder), dir, asGlb);
-      state.statusText = `Exported Animator to ${outPath}`;
+      const outPath = await api().exportAnimator(animator.id, toPlain(state.selectedAnimationClipOrder), dir, asGlb)
+      state.statusText = `Exported Animator to ${outPath}`
       if (state.exportOptions?.open_after_export) {
-        await api().openPath(dir);
+        await api().openPath(dir)
       }
     } catch (e) {
-      state.statusText = `Animator export failed: ${e}`;
+      state.statusText = `Animator export failed: ${e}`
     } finally {
-      state.busy = false;
-      state.progressLabel = '';
+      state.busy = false
+      state.progressLabel = ''
     }
   }
 
@@ -585,135 +585,135 @@ export function useAssetStudio() {
     kind: 'allSplit' | 'selectedSplit' | 'selectedSplitAnims' | 'selectedMerge' | 'selectedMergeAnims',
     asGlb = false
   ) {
-    const checked = Array.from(state.checkedSceneNodeIds);
-    const clips = kind.endsWith('Anims') ? toPlain(state.selectedAnimationClipOrder) : [];
-    const ext = asGlb ? 'glb' : 'fbx';
+    const checked = Array.from(state.checkedSceneNodeIds)
+    const clips = kind.endsWith('Anims') ? toPlain(state.selectedAnimationClipOrder) : []
+    const ext = asGlb ? 'glb' : 'fbx'
 
     if (kind === 'selectedMerge' || kind === 'selectedMergeAnims') {
       if (checked.length === 0) {
-        state.statusText = 'Check one or more GameObjects in Scene Hierarchy first.';
-        return;
+        state.statusText = 'Check one or more GameObjects in Scene Hierarchy first.'
+        return
       }
-      const firstGo = checked.map((id) => state.scene.nodes[id]).find((n) => n?.game_object_path_id !== null);
+      const firstGo = checked.map(id => state.scene.nodes[id]).find(n => n?.game_object_path_id !== null)
       const outFile = await api().saveFile({
         title: `Export Merged Model (.${ext})`,
         defaultPath: `${firstGo?.name || 'Model'} (merge).${ext}`,
-        filters: [{ name: asGlb ? 'glTF Binary' : 'FBX Model', extensions: [ext] }],
-      });
-      if (!outFile) return;
-      state.busy = true;
-      state.progressLabel = 'Exporting merged model...';
+        filters: [{ name: asGlb ? 'glTF Binary' : 'FBX Model', extensions: [ext] }]
+      })
+      if (!outFile) return
+      state.busy = true
+      state.progressLabel = 'Exporting merged model...'
       try {
-        await api().exportSceneMerge(checked, clips, outFile, asGlb);
-        state.statusText = `Exported merged model to ${outFile}`;
+        await api().exportSceneMerge(checked, clips, outFile, asGlb)
+        state.statusText = `Exported merged model to ${outFile}`
       } catch (e) {
-        state.statusText = `Model export failed: ${e}`;
+        state.statusText = `Model export failed: ${e}`
       } finally {
-        state.busy = false;
-        state.progressLabel = '';
+        state.busy = false
+        state.progressLabel = ''
       }
-      return;
+      return
     }
 
-    const dir = await api().openFolder('Select output folder for 3D models');
-    if (!dir) return;
-    state.busy = true;
-    state.progressLabel = 'Exporting 3D models...';
+    const dir = await api().openFolder('Select output folder for 3D models')
+    if (!dir) return
+    state.busy = true
+    state.progressLabel = 'Exporting 3D models...'
     try {
-      const summary: ExportSummary =
-        kind === 'allSplit'
+      const summary: ExportSummary
+        = kind === 'allSplit'
           ? await api().exportSceneAllSplit(dir, asGlb)
-          : await api().exportSceneSplit(checked, clips, dir, asGlb);
-      state.statusText = `Exported ${summary.exported} model(s), skipped ${summary.skipped}, failed ${summary.failed}.`;
+          : await api().exportSceneSplit(checked, clips, dir, asGlb)
+      state.statusText = `Exported ${summary.exported} model(s), skipped ${summary.skipped}, failed ${summary.failed}.`
       if (summary.exported > 0 && state.exportOptions?.open_after_export) {
-        await api().openPath(dir);
+        await api().openPath(dir)
       }
     } catch (e) {
-      state.statusText = `Model export failed: ${e}`;
+      state.statusText = `Model export failed: ${e}`
     } finally {
-      state.busy = false;
-      state.progressLabel = '';
+      state.busy = false
+      state.progressLabel = ''
     }
   }
 
   async function runExportLive2D(mode: 'all' | 'selected' | 'selectedWithClips') {
-    const dir = await api().openFolder('Select output folder for Live2D Cubism models');
-    if (!dir) return;
-    const selected = Array.from(state.selectedAssetIds).map((id) => state.assetsById.get(id)).filter(Boolean) as AssetItemDto[];
-    const mocIds = mode === 'all' ? null : selected.filter((a) => a.is_live2d_model).map((a) => a.id);
-    const clipIds = mode === 'selectedWithClips' ? toPlain(state.selectedAnimationClipOrder) : null;
-    state.busy = true;
-    state.progressLabel = 'Exporting Live2D models...';
+    const dir = await api().openFolder('Select output folder for Live2D Cubism models')
+    if (!dir) return
+    const selected = Array.from(state.selectedAssetIds).map(id => state.assetsById.get(id)).filter(Boolean) as AssetItemDto[]
+    const mocIds = mode === 'all' ? null : selected.filter(a => a.is_live2d_model).map(a => a.id)
+    const clipIds = mode === 'selectedWithClips' ? toPlain(state.selectedAnimationClipOrder) : null
+    state.busy = true
+    state.progressLabel = 'Exporting Live2D models...'
     try {
-      const summary: ExportSummary = await api().exportLive2d(mocIds, clipIds, dir);
-      state.statusText = `Exported ${summary.exported} Live2D model(s), failed ${summary.failed}.`;
+      const summary: ExportSummary = await api().exportLive2d(mocIds, clipIds, dir)
+      state.statusText = `Exported ${summary.exported} Live2D model(s), failed ${summary.failed}.`
       if (summary.exported > 0 && state.exportOptions?.open_after_export) {
-        await api().openPath(dir);
+        await api().openPath(dir)
       }
     } catch (e) {
-      state.statusText = `Live2D export failed: ${e}`;
+      state.statusText = `Live2D export failed: ${e}`
     } finally {
-      state.busy = false;
-      state.progressLabel = '';
+      state.busy = false
+      state.progressLabel = ''
     }
   }
 
   async function runExtract(isFolder: boolean) {
-    let inputs: string[] = [];
+    let inputs: string[] = []
     if (isFolder) {
-      const folder = await api().openFolder('Select folder of bundles to extract');
-      if (folder) inputs = [folder];
+      const folder = await api().openFolder('Select folder of bundles to extract')
+      if (folder) inputs = [folder]
     } else {
-      inputs = await api().openFiles({ title: 'Select bundle / web files to extract' });
+      inputs = await api().openFiles({ title: 'Select bundle / web files to extract' })
     }
-    if (inputs.length === 0) return;
-    const outDir = await api().openFolder('Select output folder for extracted files');
-    if (!outDir) return;
-    state.busy = true;
-    state.progressLabel = 'Extracting archives...';
+    if (inputs.length === 0) return
+    const outDir = await api().openFolder('Select output folder for extracted files')
+    if (!outDir) return
+    state.busy = true
+    state.progressLabel = 'Extracting archives...'
     try {
-      const count = await api().extractArchives(inputs, outDir, isFolder);
-      state.statusText = `Extracted ${count} file(s) to ${outDir}`;
-      await api().openPath(outDir);
+      const count = await api().extractArchives(inputs, outDir, isFolder)
+      state.statusText = `Extracted ${count} file(s) to ${outDir}`
+      await api().openPath(outDir)
     } catch (e) {
-      state.statusText = `Extract failed: ${e}`;
+      state.statusText = `Extract failed: ${e}`
     } finally {
-      state.busy = false;
-      state.progressLabel = '';
+      state.busy = false
+      state.progressLabel = ''
     }
   }
 
   function getScopeIds(scope: 'all' | 'filtered' | 'selected'): number[] {
-    if (scope === 'all') return Array.from(state.assetsById.keys());
-    if (scope === 'filtered') return [...state.visibleAssetIds];
-    return Array.from(state.selectedAssetIds);
+    if (scope === 'all') return Array.from(state.assetsById.keys())
+    if (scope === 'filtered') return [...state.visibleAssetIds]
+    return Array.from(state.selectedAssetIds)
   }
 
   async function saveStudioOptions(opts: StudioOptions) {
-    const plain = toPlain(opts);
-    state.studioOptions = { ...plain };
-    await api().setStudioOptions(plain);
+    const plain = toPlain(opts)
+    state.studioOptions = { ...plain }
+    await api().setStudioOptions(plain)
   }
 
   async function saveExportOptions(opts: ExportOptions) {
-    const plain = toPlain(opts);
-    state.exportOptions = JSON.parse(JSON.stringify(plain));
-    await api().setExportOptions(plain);
+    const plain = toPlain(opts)
+    state.exportOptions = JSON.parse(JSON.stringify(plain))
+    await api().setExportOptions(plain)
   }
 
   async function saveGameOptions(opts: GameOptions) {
-    await api().setGameOptions(toPlain(opts));
-    state.gameOptions = await api().getGameOptions();
+    await api().setGameOptions(toPlain(opts))
+    state.gameOptions = await api().getGameOptions()
   }
 
   async function selectAssemblyFolder() {
-    const dir = await api().openFolder('Select Managed / DummyDll Assembly Folder');
-    if (!dir) return;
-    await api().setAssemblyFolder(dir);
-    state.assemblyFolder = dir;
-    state.statusText = `Loaded assembly folder: ${dir}`;
+    const dir = await api().openFolder('Select Managed / DummyDll Assembly Folder')
+    if (!dir) return
+    await api().setAssemblyFolder(dir)
+    state.assemblyFolder = dir
+    state.statusText = `Loaded assembly folder: ${dir}`
     if (state.lastSelectedAssetId !== null) {
-      await refreshRightPaneForAsset(state.lastSelectedAssetId);
+      await refreshRightPaneForAsset(state.lastSelectedAssetId)
     }
   }
 
@@ -749,6 +749,6 @@ export function useAssetStudio() {
     saveStudioOptions,
     saveExportOptions,
     saveGameOptions,
-    selectAssemblyFolder,
-  };
+    selectAssemblyFolder
+  }
 }

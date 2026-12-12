@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { X } from 'lucide-vue-next';
+import { X } from 'lucide-vue-next'
 
-const { state } = useAssetStudio();
+const { state } = useAssetStudio()
 </script>
 
 <template>
@@ -9,12 +9,16 @@ const { state } = useAssetStudio();
     <div class="as-modal" style="width: 520px">
       <div class="as-modal-header">
         <span>About AssetStudioRust</span>
-        <button class="as-btn" style="padding: 0 6px" @click="state.openDialog = null"><X :size="14" /></button>
+        <button class="as-btn" style="padding: 0 6px" @click="state.openDialog = null">
+          <X :size="14" />
+        </button>
       </div>
 
       <div class="as-modal-body" style="user-select: text">
         <div>
-          <div style="font-size: 16px; font-weight: 700">AssetStudioRust v0.20.0</div>
+          <div style="font-size: 16px; font-weight: 700">
+            AssetStudioRust v0.20.0
+          </div>
           <div style="color: var(--text-muted); margin-top: 2px">
             High-performance Rust core + Electron + Nuxt 4 / Vue 3 reimplementation aligned with AssetStudio &amp; AssetStudioMod.
           </div>
@@ -42,7 +46,9 @@ const { state } = useAssetStudio();
       </div>
 
       <div class="as-modal-footer">
-        <button class="as-btn primary" @click="state.openDialog = null">Close</button>
+        <button class="as-btn primary" @click="state.openDialog = null">
+          Close
+        </button>
       </div>
     </div>
   </div>

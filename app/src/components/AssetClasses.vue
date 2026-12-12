@@ -1,18 +1,18 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import type { ClassStructureDto } from '~/types/assetstudio';
+import { computed } from 'vue'
+import type { ClassStructureDto } from '~/types/assetstudio'
 
-const { state, selectClassStructure } = useAssetStudio();
+const { state, selectClassStructure } = useAssetStudio()
 
 const grouped = computed(() => {
-  const map = new Map<string, ClassStructureDto[]>();
+  const map = new Map<string, ClassStructureDto[]>()
   for (const cs of state.classStructures) {
-    const arr = map.get(cs.unity_version) ?? [];
-    arr.push(cs);
-    map.set(cs.unity_version, arr);
+    const arr = map.get(cs.unity_version) ?? []
+    arr.push(cs)
+    map.set(cs.unity_version, arr)
   }
-  return Array.from(map.entries());
-});
+  return Array.from(map.entries())
+})
 </script>
 
 <template>
@@ -26,7 +26,9 @@ const grouped = computed(() => {
         No embedded TypeTree class structures loaded.
       </div>
       <template v-for="[version, list] in grouped" :key="version">
-        <div class="as-classes-group">Unity {{ version }} ({{ list.length }} classes)</div>
+        <div class="as-classes-group">
+          Unity {{ version }} ({{ list.length }} classes)
+        </div>
         <div
           v-for="cs in list"
           :key="cs.id"

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
-import { useVirtualizer } from '@tanstack/vue-virtual';
-import type { AssetItemDto, FilterMode, SortColumn } from '~/types/assetstudio';
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { useVirtualizer } from '@tanstack/vue-virtual'
+import type { AssetItemDto, FilterMode, SortColumn } from '~/types/assetstudio'
 
 const {
   state,
@@ -12,120 +12,120 @@ const {
   jumpToSceneNode,
   runExport,
   runExportAnimator,
-  runExportLive2D,
-} = useAssetStudio();
+  runExportLive2D
+} = useAssetStudio()
 
-const scrollEl = ref<HTMLElement | null>(null);
-const filterInput = ref(state.searchText);
-let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+const scrollEl = ref<HTMLElement | null>(null)
+const filterInput = ref(state.searchText)
+let debounceTimer: ReturnType<typeof setTimeout> | null = null
 
 watch(
   () => state.searchText,
   (v) => {
-    if (filterInput.value !== v) filterInput.value = v;
+    if (filterInput.value !== v) filterInput.value = v
   }
-);
+)
 
 function onFilterInput() {
-  state.searchText = filterInput.value;
-  if (debounceTimer) clearTimeout(debounceTimer);
+  state.searchText = filterInput.value
+  if (debounceTimer) clearTimeout(debounceTimer)
   // 800ms debounce matching AssetStudioMod
   debounceTimer = setTimeout(() => {
-    void applyFilterAndSort();
-  }, 800);
+    void applyFilterAndSort()
+  }, 800)
 }
 
 function onFilterImmediate() {
-  if (debounceTimer) clearTimeout(debounceTimer);
-  state.searchText = filterInput.value;
-  void applyFilterAndSort();
+  if (debounceTimer) clearTimeout(debounceTimer)
+  state.searchText = filterInput.value
+  void applyFilterAndSort()
 }
 
 function onFilterModeChange(e: Event) {
-  state.filterMode = (e.target as HTMLSelectElement).value as FilterMode;
-  void applyFilterAndSort();
+  state.filterMode = (e.target as HTMLSelectElement).value as FilterMode
+  void applyFilterAndSort()
 }
 
 function onHistorySelect(e: Event) {
-  const val = (e.target as HTMLSelectElement).value;
-  if (!val) return;
-  filterInput.value = val;
-  state.searchText = val;
-  void applyFilterAndSort();
+  const val = (e.target as HTMLSelectElement).value
+  if (!val) return
+  filterInput.value = val
+  state.searchText = val
+  void applyFilterAndSort()
 }
 
-const isRegexMode = computed(() => state.filterMode === 'RegexName' || state.filterMode === 'RegexContainer');
+const isRegexMode = computed(() => state.filterMode === 'RegexName' || state.filterMode === 'RegexContainer')
 const regexClass = computed(() => {
-  if (!isRegexMode.value || !filterInput.value.trim()) return '';
-  return state.regexError ? 'regex-invalid' : 'regex-valid';
-});
+  if (!isRegexMode.value || !filterInput.value.trim()) return ''
+  return state.regexError ? 'regex-invalid' : 'regex-valid'
+})
 
 const rowVirtualizer = useVirtualizer(
   computed(() => ({
     count: state.visibleAssetIds.length,
     getScrollElement: () => scrollEl.value,
     estimateSize: () => 24,
-    overscan: 20,
+    overscan: 20
   }))
-);
+)
 
 function getAssetAt(rowIndex: number): AssetItemDto | undefined {
-  const id = state.visibleAssetIds[rowIndex];
-  return id !== undefined ? state.assetsById.get(id) : undefined;
+  const id = state.visibleAssetIds[rowIndex]
+  return id !== undefined ? state.assetsById.get(id) : undefined
 }
 
 function onRowClick(rowIndex: number, e: MouseEvent) {
-  const asset = getAssetAt(rowIndex);
-  if (!asset) return;
+  const asset = getAssetAt(rowIndex)
+  if (!asset) return
 
   if (e.shiftKey && state.lastClickedAssetRowIdx !== null) {
-    const start = Math.min(state.lastClickedAssetRowIdx, rowIndex);
-    const end = Math.max(state.lastClickedAssetRowIdx, rowIndex);
-    const next = new Set(e.ctrlKey || e.metaKey ? state.selectedAssetIds : []);
+    const start = Math.min(state.lastClickedAssetRowIdx, rowIndex)
+    const end = Math.max(state.lastClickedAssetRowIdx, rowIndex)
+    const next = new Set(e.ctrlKey || e.metaKey ? state.selectedAssetIds : [])
     for (let i = start; i <= end; i++) {
-      const id = state.visibleAssetIds[i];
-      if (id !== undefined) next.add(id);
+      const id = state.visibleAssetIds[i]
+      if (id !== undefined) next.add(id)
     }
-    selectAssets(next, asset.id);
+    selectAssets(next, asset.id)
   } else if (e.ctrlKey || e.metaKey) {
-    const next = new Set(state.selectedAssetIds);
+    const next = new Set(state.selectedAssetIds)
     if (next.has(asset.id)) {
-      next.delete(asset.id);
+      next.delete(asset.id)
     } else {
-      next.add(asset.id);
+      next.add(asset.id)
     }
-    state.lastClickedAssetRowIdx = rowIndex;
-    selectAssets(next, next.has(asset.id) ? asset.id : state.lastSelectedAssetId);
+    state.lastClickedAssetRowIdx = rowIndex
+    selectAssets(next, next.has(asset.id) ? asset.id : state.lastSelectedAssetId)
   } else {
-    state.lastClickedAssetRowIdx = rowIndex;
-    selectAssets(new Set([asset.id]), asset.id);
+    state.lastClickedAssetRowIdx = rowIndex
+    selectAssets(new Set([asset.id]), asset.id)
   }
 }
 
 // Right-click Context Menu
 const ctxMenu = ref<{
-  visible: boolean;
-  x: number;
-  y: number;
-  colName: string;
-  cellValue: string;
-  targetAsset: AssetItemDto | null;
+  visible: boolean
+  x: number
+  y: number
+  colName: string
+  cellValue: string
+  targetAsset: AssetItemDto | null
 }>({
   visible: false,
   x: 0,
   y: 0,
   colName: 'Name',
   cellValue: '',
-  targetAsset: null,
-});
+  targetAsset: null
+})
 
 function onRowContextMenu(rowIndex: number, colName: string, cellValue: string, e: MouseEvent) {
-  e.preventDefault();
-  const asset = getAssetAt(rowIndex);
-  if (!asset) return;
+  e.preventDefault()
+  const asset = getAssetAt(rowIndex)
+  if (!asset) return
   if (!state.selectedAssetIds.has(asset.id)) {
-    state.lastClickedAssetRowIdx = rowIndex;
-    selectAssets(new Set([asset.id]), asset.id);
+    state.lastClickedAssetRowIdx = rowIndex
+    selectAssets(new Set([asset.id]), asset.id)
   }
   ctxMenu.value = {
     visible: true,
@@ -133,57 +133,57 @@ function onRowContextMenu(rowIndex: number, colName: string, cellValue: string, 
     y: Math.min(e.clientY, window.innerHeight - 320),
     colName,
     cellValue,
-    targetAsset: asset,
-  };
+    targetAsset: asset
+  }
 }
 
 function closeCtx() {
-  ctxMenu.value.visible = false;
+  ctxMenu.value.visible = false
 }
 
 function onDocMouseDown(e: MouseEvent) {
-  if (!(e.target as HTMLElement | null)?.closest('.as-context-menu')) closeCtx();
+  if (!(e.target as HTMLElement | null)?.closest('.as-context-menu')) closeCtx()
 }
 
-onMounted(() => document.addEventListener('mousedown', onDocMouseDown));
+onMounted(() => document.addEventListener('mousedown', onDocMouseDown))
 onBeforeUnmount(() => {
-  document.removeEventListener('mousedown', onDocMouseDown);
-  if (debounceTimer) clearTimeout(debounceTimer);
-});
+  document.removeEventListener('mousedown', onDocMouseDown)
+  if (debounceTimer) clearTimeout(debounceTimer)
+})
 
 function copyCellValue() {
-  void window.assetStudio.copyText(ctxMenu.value.cellValue);
-  closeCtx();
+  void window.assetStudio.copyText(ctxMenu.value.cellValue)
+  closeCtx()
 }
 
 function showOriginalFile(targetPath: string) {
-  closeCtx();
-  void window.assetStudio.showItemInFolder(targetPath);
+  closeCtx()
+  void window.assetStudio.showItemInFolder(targetPath)
 }
 
 const selectedList = computed<AssetItemDto[]>(() =>
   Array.from(state.selectedAssetIds)
-    .map((id) => state.assetsById.get(id))
+    .map(id => state.assetsById.get(id))
     .filter((x): x is AssetItemDto => Boolean(x))
-);
+)
 
 const hasAnimatorAndClips = computed(
-  () => selectedList.value.some((a) => a.type_string === 'Animator') && state.selectedAnimationClipOrder.length > 0
-);
-const hasLive2DSelected = computed(() => selectedList.value.some((a) => a.is_live2d_model));
-const hasLive2DAndClips = computed(() => hasLive2DSelected.value && state.selectedAnimationClipOrder.length > 0);
-const singleSelected = computed(() => (selectedList.value.length === 1 ? selectedList.value[0] : null));
+  () => selectedList.value.some(a => a.type_string === 'Animator') && state.selectedAnimationClipOrder.length > 0
+)
+const hasLive2DSelected = computed(() => selectedList.value.some(a => a.is_live2d_model))
+const hasLive2DAndClips = computed(() => hasLive2DSelected.value && state.selectedAnimationClipOrder.length > 0)
+const singleSelected = computed(() => (selectedList.value.length === 1 ? selectedList.value[0] : null))
 
 function showParentTexture() {
-  closeCtx();
+  closeCtx()
   if (state.previewPayload?.kind === 'Image' && state.previewPayload.parent_texture_asset_id !== null) {
-    jumpToAssets([state.previewPayload.parent_texture_asset_id]);
+    jumpToAssets([state.previewPayload.parent_texture_asset_id])
   }
 }
 
 function sortIndicator(col: SortColumn): string {
-  if (state.sortColumn !== col) return '';
-  return state.reverseSort ? '▼' : '▲';
+  if (state.sortColumn !== col) return ''
+  return state.reverseSort ? '▼' : '▲'
 }
 </script>
 
@@ -199,7 +199,7 @@ function sortIndicator(col: SortColumn): string {
         placeholder=" Filter "
         @input="onFilterInput"
         @keydown.enter="onFilterImmediate"
-      />
+      >
       <select
         v-if="state.searchHistory.length"
         class="as-select"
@@ -207,24 +207,46 @@ function sortIndicator(col: SortColumn): string {
         title="Search history"
         @change="onHistorySelect"
       >
-        <option value="">History</option>
-        <option v-for="h in state.searchHistory" :key="h" :value="h">{{ h }}</option>
+        <option value="">
+          History
+        </option>
+        <option v-for="h in state.searchHistory" :key="h" :value="h">
+          {{ h }}
+        </option>
       </select>
       <select class="as-select" :value="state.filterMode" @change="onFilterModeChange">
-        <option value="Include">Include</option>
-        <option value="Exclude">Exclude</option>
-        <option value="RegexName">Regex (Name)</option>
-        <option value="RegexContainer">Regex (Container)</option>
+        <option value="Include">
+          Include
+        </option>
+        <option value="Exclude">
+          Exclude
+        </option>
+        <option value="RegexName">
+          Regex (Name)
+        </option>
+        <option value="RegexContainer">
+          Regex (Container)
+        </option>
       </select>
     </div>
 
     <!-- Table Header -->
     <div class="as-table-header">
-      <div class="as-th" @click="sortByColumn('Name')">Name <span>{{ sortIndicator('Name') }}</span></div>
-      <div class="as-th" @click="sortByColumn('Container')">Container <span>{{ sortIndicator('Container') }}</span></div>
-      <div class="as-th" @click="sortByColumn('Type')">Type <span>{{ sortIndicator('Type') }}</span></div>
-      <div class="as-th" @click="sortByColumn('PathId')">PathID <span>{{ sortIndicator('PathId') }}</span></div>
-      <div class="as-th" @click="sortByColumn('Size')">Size <span>{{ sortIndicator('Size') }}</span></div>
+      <div class="as-th" @click="sortByColumn('Name')">
+        Name <span>{{ sortIndicator('Name') }}</span>
+      </div>
+      <div class="as-th" @click="sortByColumn('Container')">
+        Container <span>{{ sortIndicator('Container') }}</span>
+      </div>
+      <div class="as-th" @click="sortByColumn('Type')">
+        Type <span>{{ sortIndicator('Type') }}</span>
+      </div>
+      <div class="as-th" @click="sortByColumn('PathId')">
+        PathID <span>{{ sortIndicator('PathId') }}</span>
+      </div>
+      <div class="as-th" @click="sortByColumn('Size')">
+        Size <span>{{ sortIndicator('Size') }}</span>
+      </div>
     </div>
 
     <!-- Virtualized Rows -->
@@ -240,7 +262,7 @@ function sortIndicator(col: SortColumn): string {
             top: 0,
             left: 0,
             width: '100%',
-            transform: `translateY(${vRow.start}px)`,
+            transform: `translateY(${vRow.start}px)`
           }"
           @click="onRowClick(vRow.index, $event)"
         >
@@ -291,10 +313,18 @@ function sortIndicator(col: SortColumn): string {
       >
         Copy {{ ctxMenu.colName }}
       </button>
-      <button class="as-menu-item" @click="closeCtx(); runExport('selected', 'convert')">Export selected assets</button>
-      <button class="as-menu-item" @click="closeCtx(); runExport('selected', 'dump')">Dump selected assets (.txt)</button>
-      <button class="as-menu-item" @click="closeCtx(); runExport('selected', 'jsondump')">JSON Dump selected assets</button>
-      <button class="as-menu-item" @click="closeCtx(); runExport('selected', 'raw')">Export Raw (.dat)</button>
+      <button class="as-menu-item" @click="closeCtx(); runExport('selected', 'convert')">
+        Export selected assets
+      </button>
+      <button class="as-menu-item" @click="closeCtx(); runExport('selected', 'dump')">
+        Dump selected assets (.txt)
+      </button>
+      <button class="as-menu-item" @click="closeCtx(); runExport('selected', 'jsondump')">
+        JSON Dump selected assets
+      </button>
+      <button class="as-menu-item" @click="closeCtx(); runExport('selected', 'raw')">
+        Export Raw (.dat)
+      </button>
 
       <template v-if="hasAnimatorAndClips">
         <div class="as-menu-sep" />
@@ -305,7 +335,9 @@ function sortIndicator(col: SortColumn): string {
 
       <template v-if="hasLive2DSelected">
         <div class="as-menu-sep" />
-        <button class="as-menu-item" @click="closeCtx(); runExportLive2D('selected')">Export as Live2D model(s)</button>
+        <button class="as-menu-item" @click="closeCtx(); runExportLive2D('selected')">
+          Export as Live2D model(s)
+        </button>
         <button v-if="hasLive2DAndClips" class="as-menu-item" @click="closeCtx(); runExportLive2D('selectedWithClips')">
           Export Live2D model + selected AnimationClips
         </button>

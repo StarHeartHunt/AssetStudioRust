@@ -5,15 +5,28 @@
   "type": "module",
   "description": "AssetStudioRust - Rust core + Electron (Nuxt 4 / Vue 3) monorepo workspace",
   "scripts": {
+    "prepare": "simple-git-hooks",
     "postinstall": "node scripts/ensure-electron.mjs",
     "build:native": "node scripts/build-native.mjs",
     "build:cli": "cargo build -p assetstudio-cli --release",
     "test:rust": "cargo test --workspace",
+    "lint": "pnpm --filter @assetstudio/app lint",
+    "lint:fix": "pnpm --filter @assetstudio/app lint:fix",
     "typecheck": "pnpm --filter @assetstudio/app typecheck",
     "build": "pnpm --filter @assetstudio/app build",
     "dist:dir": "pnpm --filter @assetstudio/app dist:dir",
     "dist": "pnpm --filter @assetstudio/app dist",
     "dev": "pnpm --filter @assetstudio/app dev",
     "start": "pnpm --filter @assetstudio/app start"
+  },
+  "devDependencies": {
+    "lint-staged": "^17.7.0",
+    "simple-git-hooks": "^2.14.0"
+  },
+  "simple-git-hooks": {
+    "pre-commit": "pnpm exec lint-staged"
+  },
+  "lint-staged": {
+    "app/**/*.{js,mjs,cjs,ts,mts,cts,vue}": "pnpm --dir app exec eslint --fix --no-warn-ignored --max-warnings 0"
   }
 }

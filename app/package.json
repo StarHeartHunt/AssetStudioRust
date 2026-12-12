@@ -10,6 +10,8 @@
     "postinstall": "nuxt prepare",
     "build:electron": "node ../scripts/build-electron.mjs",
     "build:nuxt": "nuxt generate",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
     "typecheck": "nuxi typecheck",
     "build": "pnpm run build:electron && pnpm run build:nuxt",
     "dist:dir": "pnpm run build && electron-builder --config electron-builder.yml --dir",
@@ -25,6 +27,7 @@
     "vue": "^3.5.13"
   },
   "devDependencies": {
+    "@nuxt/eslint": "^1.17.0",
     "@types/node": "^22.15.0",
     "@types/three": "^0.176.0",
     "concurrently": "^9.1.2",
@@ -32,6 +35,7 @@
     "electron": "^35.2.0",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.25.4",
+    "eslint": "^10.16.0",
     "typescript": "^5.8.3",
     "vue-tsc": "^3.4.1",
     "wait-on": "^8.0.3"

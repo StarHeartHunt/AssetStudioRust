@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount } from 'vue';
-import type { SpriteMaskMode } from '~/types/assetstudio';
+import { ref, onMounted, onBeforeUnmount } from 'vue'
+import type { SpriteMaskMode } from '~/types/assetstudio'
 
 const {
   state,
@@ -8,151 +8,151 @@ const {
   loadPaths,
   loadPreview,
   switchRightTab,
-  saveGameOptions,
-} = useAssetStudio();
+  saveGameOptions
+} = useAssetStudio()
 
 // Resizable split pane
-const leftWidth = ref(540);
-const draggingSplit = ref(false);
+const leftWidth = ref(540)
+const draggingSplit = ref(false)
 
 // Drag & drop overlay state
-const isDragOver = ref(false);
-let dragCounter = 0;
+const isDragOver = ref(false)
+let dragCounter = 0
 
 function onSplitMouseDown(e: MouseEvent) {
-  e.preventDefault();
-  draggingSplit.value = true;
-  const startX = e.clientX;
-  const startW = leftWidth.value;
+  e.preventDefault()
+  draggingSplit.value = true
+  const startX = e.clientX
+  const startW = leftWidth.value
 
   const onMove = (ev: MouseEvent) => {
-    const maxW = Math.max(260, window.innerWidth - 380);
-    leftWidth.value = Math.max(240, Math.min(maxW, startW + (ev.clientX - startX)));
-  };
+    const maxW = Math.max(260, window.innerWidth - 380)
+    leftWidth.value = Math.max(240, Math.min(maxW, startW + (ev.clientX - startX)))
+  }
   const onUp = () => {
-    draggingSplit.value = false;
-    window.removeEventListener('mousemove', onMove);
-    window.removeEventListener('mouseup', onUp);
-  };
-  window.addEventListener('mousemove', onMove);
-  window.addEventListener('mouseup', onUp);
+    draggingSplit.value = false
+    window.removeEventListener('mousemove', onMove)
+    window.removeEventListener('mouseup', onUp)
+  }
+  window.addEventListener('mousemove', onMove)
+  window.addEventListener('mouseup', onUp)
 }
 
 // Drag & Drop files / folders / .asmo onto window
 function onDragEnter(e: DragEvent) {
-  e.preventDefault();
-  dragCounter++;
-  isDragOver.value = true;
+  e.preventDefault()
+  dragCounter++
+  isDragOver.value = true
 }
 
 function onDragOver(e: DragEvent) {
-  e.preventDefault();
-  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+  e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
 }
 
 function onDragLeave(e: DragEvent) {
-  e.preventDefault();
-  dragCounter = Math.max(0, dragCounter - 1);
-  if (dragCounter === 0) isDragOver.value = false;
+  e.preventDefault()
+  dragCounter = Math.max(0, dragCounter - 1)
+  if (dragCounter === 0) isDragOver.value = false
 }
 
 async function onDrop(e: DragEvent) {
-  e.preventDefault();
-  dragCounter = 0;
-  isDragOver.value = false;
-  const files = e.dataTransfer?.files;
-  if (!files || files.length === 0) return;
+  e.preventDefault()
+  dragCounter = 0
+  isDragOver.value = false
+  const files = e.dataTransfer?.files
+  if (!files || files.length === 0) return
 
-  const paths: string[] = [];
+  const paths: string[] = []
   for (let i = 0; i < files.length; i++) {
-    const file = files[i];
-    if (!file) continue;
+    const file = files[i]
+    if (!file) continue
     try {
-      const p = window.assetStudio.getPathForFile(file);
-      if (p) paths.push(p);
+      const p = window.assetStudio.getPathForFile(file)
+      if (p) paths.push(p)
     } catch {
       // ignore non-file drops
     }
   }
   if (paths.length > 0) {
-    await loadPaths(paths);
+    await loadPaths(paths)
   }
 }
 
 // Global AssetStudio / AssetStudioMod preview hotkeys
 function onKeyDown(e: KeyboardEvent) {
   if (e.key === 'Escape' && state.openDialog) {
-    state.openDialog = null;
-    return;
+    state.openDialog = null
+    return
   }
 
-  const target = e.target as HTMLElement | null;
+  const target = e.target as HTMLElement | null
   if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
-    return;
+    return
   }
 
-  if (!e.ctrlKey && !e.metaKey) return;
-  const key = e.key.toLowerCase();
+  if (!e.ctrlKey && !e.metaKey) return
+  const key = e.key.toLowerCase()
 
   // Image / Sprite RGBA channel hotkeys: Ctrl+R, Ctrl+G, Ctrl+B, Ctrl+A
   if (state.previewPayload?.kind === 'Image') {
-    const chMap: Record<string, 0 | 1 | 2 | 3> = { r: 0, g: 1, b: 2, a: 3 };
-    const idx = chMap[key];
+    const chMap: Record<string, 0 | 1 | 2 | 3> = { r: 0, g: 1, b: 2, a: 3 }
+    const idx = chMap[key]
     if (idx !== undefined) {
-      e.preventDefault();
-      const next = [...state.textureChannels] as [boolean, boolean, boolean, boolean];
-      next[idx] = !next[idx];
-      state.textureChannels = next;
-      if (state.lastSelectedAssetId !== null) void loadPreview(state.lastSelectedAssetId);
-      return;
+      e.preventDefault()
+      const next = [...state.textureChannels] as [boolean, boolean, boolean, boolean]
+      next[idx] = !next[idx]
+      state.textureChannels = next
+      if (state.lastSelectedAssetId !== null) void loadPreview(state.lastSelectedAssetId)
+      return
     }
     if (key === 'm' && state.previewPayload.is_sprite && state.previewPayload.has_alpha_mask) {
-      e.preventDefault();
-      const order: SpriteMaskMode[] = ['Off', 'On', 'Preview', 'MaskOnly'];
-      const curIdx = order.indexOf(state.spriteMaskMode);
-      state.spriteMaskMode = order[(curIdx + 1) % order.length] ?? 'Off';
-      if (state.lastSelectedAssetId !== null) void loadPreview(state.lastSelectedAssetId);
-      return;
+      e.preventDefault()
+      const order: SpriteMaskMode[] = ['Off', 'On', 'Preview', 'MaskOnly']
+      const curIdx = order.indexOf(state.spriteMaskMode)
+      state.spriteMaskMode = order[(curIdx + 1) % order.length] ?? 'Off'
+      if (state.lastSelectedAssetId !== null) void loadPreview(state.lastSelectedAssetId)
+      return
     }
   }
 
   // 3D Mesh hotkeys: Ctrl+W (wireframe), Ctrl+S (shade/vertex color), Ctrl+N (normals)
   if (state.previewPayload?.kind === 'Mesh') {
     if (key === 'w') {
-      e.preventDefault();
-      state.meshWireframeMode = ((state.meshWireframeMode + 1) % 3) as 0 | 1 | 2;
+      e.preventDefault()
+      state.meshWireframeMode = ((state.meshWireframeMode + 1) % 3) as 0 | 1 | 2
     } else if (key === 's') {
-      e.preventDefault();
-      state.meshShadeMode = (state.meshShadeMode === 0 ? 1 : 0) as 0 | 1;
+      e.preventDefault()
+      state.meshShadeMode = (state.meshShadeMode === 0 ? 1 : 0) as 0 | 1
     } else if (key === 'n') {
-      e.preventDefault();
-      state.meshNormalMode = (state.meshNormalMode === 0 ? 1 : 0) as 0 | 1;
+      e.preventDefault()
+      state.meshNormalMode = (state.meshNormalMode === 0 ? 1 : 0) as 0 | 1
     }
   }
 }
 
 async function clearCustomUnityVersion() {
-  if (!state.gameOptions.custom_unity_version) return;
-  await saveGameOptions({ ...state.gameOptions, custom_unity_version: null });
-  state.statusText = 'Cleared custom Unity version override.';
+  if (!state.gameOptions.custom_unity_version) return
+  await saveGameOptions({ ...state.gameOptions, custom_unity_version: null })
+  state.statusText = 'Cleared custom Unity version override.'
 }
 
 onMounted(() => {
-  void init();
-  window.addEventListener('keydown', onKeyDown);
-  window.addEventListener('dragenter', onDragEnter);
-  window.addEventListener('dragover', onDragOver);
-  window.addEventListener('dragleave', onDragLeave);
-  window.addEventListener('drop', onDrop);
-});
+  void init()
+  window.addEventListener('keydown', onKeyDown)
+  window.addEventListener('dragenter', onDragEnter)
+  window.addEventListener('dragover', onDragOver)
+  window.addEventListener('dragleave', onDragLeave)
+  window.addEventListener('drop', onDrop)
+})
 
 onBeforeUnmount(() => {
-  window.removeEventListener('keydown', onKeyDown);
-  window.removeEventListener('dragenter', onDragEnter);
-  window.removeEventListener('dragover', onDragOver);
-  window.removeEventListener('dragleave', onDragLeave);
-  window.removeEventListener('drop', onDrop);
-});
+  window.removeEventListener('keydown', onKeyDown)
+  window.removeEventListener('dragenter', onDragEnter)
+  window.removeEventListener('dragover', onDragOver)
+  window.removeEventListener('dragleave', onDragLeave)
+  window.removeEventListener('drop', onDrop)
+})
 </script>
 
 <template>
@@ -202,7 +202,9 @@ onBeforeUnmount(() => {
         <div class="as-progress-bar-wrap">
           <div class="as-progress-track">
             <div v-if="state.busy" class="as-progress-fill indeterminate" />
-            <div v-if="state.progressLabel" class="as-progress-label">{{ state.progressLabel }}</div>
+            <div v-if="state.progressLabel" class="as-progress-label">
+              {{ state.progressLabel }}
+            </div>
           </div>
         </div>
       </section>
@@ -279,7 +281,9 @@ onBeforeUnmount(() => {
 
     <!-- Drag & Drop Overlay -->
     <div v-if="isDragOver" class="as-drop-overlay">
-      <div class="as-drop-box">Drop Unity files, AssetBundles, folders, or .asmo options to load</div>
+      <div class="as-drop-box">
+        Drop Unity files, AssetBundles, folders, or .asmo options to load
+      </div>
     </div>
   </div>
 </template>
