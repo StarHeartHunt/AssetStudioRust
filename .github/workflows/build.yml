@@ -2,7 +2,6 @@ name: Build & Release
 
 on:
   push:
-    branches: [main]
     tags: ['v*']
   workflow_dispatch:
 
@@ -10,12 +9,101 @@ permissions:
   contents: write
 
 concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
+  prepare:
+    name: Prepare & Validate Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify manifest versions & tag consistency
+        id: meta
+        run: |
+          node - <<'EOF'
+          const fs = require('node:fs')
+
+          const cargoToml = fs.readFileSync('Cargo.toml', 'utf8')
+          const wsBlock = cargoToml.match(/\[workspace\.package\]([\s\S]*?)(?:\n\[|$)/)
+          const cargoMatch = wsBlock?.[1].match(/^\s*version\s*=\s*"([^"]+)"/m)
+          const cargoVersion = cargoMatch?.[1]
+          const rootPkgVersion = JSON.parse(fs.readFileSync('package.json', 'utf8')).version
+          const appPkgVersion = JSON.parse(fs.readFileSync('app/package.json', 'utf8')).version
+
+          if (!cargoVersion || !rootPkgVersion || !appPkgVersion) {
+            throw new Error(`Missing version field: Cargo.toml=${cargoVersion}, package.json=${rootPkgVersion}, app/package.json=${appPkgVersion}`)
+          }
+          if (cargoVersion !== rootPkgVersion || cargoVersion !== appPkgVersion) {
+            throw new Error(
+              `Version mismatch across manifests: Cargo.toml=${cargoVersion}, package.json=${rootPkgVersion}, app/package.json=${appPkgVersion}`
+            )
+          }
+
+          const ref = process.env.GITHUB_REF || ''
+          const refName = process.env.GITHUB_REF_NAME || ''
+          if (ref.startsWith('refs/tags/v')) {
+            const tagVersion = refName.slice(1)
+            if (tagVersion !== cargoVersion) {
+              throw new Error(
+                `Git tag "${refName}" does not match manifest version "${cargoVersion}". Run "pnpm run release ${tagVersion}" to bump manifests before tagging.`
+              )
+            }
+          }
+
+          const isPrerelease = cargoVersion.includes('-')
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${cargoVersion}\n`)
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `is_prerelease=${isPrerelease}\n`)
+          console.log(`Validated version: ${cargoVersion} (prerelease=${isPrerelease})`)
+          EOF
+
+  verify:
+    name: Verify Tests, Lint & Typecheck
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run Rust workspace tests
+        run: cargo test --workspace --locked
+
+      - name: Verify CLI & N-API build cleanly
+        run: cargo check --workspace --locked
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.node-version'
+          cache: pnpm
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck Nuxt / Vue app
+        run: pnpm run typecheck
+
+      - name: Lint Nuxt & Electron app
+        run: pnpm --filter @assetstudio/app exec nuxt prepare && pnpm run lint
+
+      - name: Typecheck Electron main & preload
+        run: pnpm --filter @assetstudio/app exec tsc --noEmit --target es2022 --module nodenext --moduleResolution nodenext --strict --skipLibCheck electron/main.ts electron/preload.ts
+
   build:
     name: Build (${{ matrix.platform }}-${{ matrix.arch }})
+    needs: prepare
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -57,13 +145,11 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
-        with:
-          version: 12
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: '.node-version'
           cache: pnpm
 
       - name: Install frontend dependencies
@@ -88,7 +174,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path artifacts | Out-Null
-          Compress-Archive -Path "target\${{ matrix.rust_target }}\release\assetstudio-cli.exe" -DestinationPath "artifacts\assetstudio-cli-windows-${{ matrix.arch }}.zip" -Force
+          Compress-Archive -Path "target\${{ matrix.rust_target }}\release\assetstudio-cli.exe" -DestinationPath "artifacts\assetstudio-cli-${{ needs.prepare.outputs.version }}-windows-${{ matrix.arch }}.zip" -Force
           Get-ChildItem -Path "app\release" -File | Where-Object { $_.Extension -in ".exe", ".zip" } | Copy-Item -Destination "artifacts\"
           Get-ChildItem -Path "artifacts"
 
@@ -97,7 +183,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p artifacts
-          tar -czf "artifacts/assetstudio-cli-${{ matrix.platform }}-${{ matrix.arch }}.tar.gz" -C "target/${{ matrix.rust_target }}/release" assetstudio-cli
+          tar -czf "artifacts/assetstudio-cli-${{ needs.prepare.outputs.version }}-${{ matrix.platform }}-${{ matrix.arch }}.tar.gz" -C "target/${{ matrix.rust_target }}/release" assetstudio-cli
           shopt -s nullglob
           for f in app/release/*.dmg app/release/*.zip app/release/*.AppImage app/release/*.tar.gz; do
             cp "$f" artifacts/
@@ -113,21 +199,46 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    needs: build
+    needs: [prepare, verify, build]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout full history for git-cliff
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
           path: dist-artifacts
           merge-multiple: true
 
-      - name: List release assets
-        run: ls -lh dist-artifacts/
+      - name: Generate SHA256SUMS.txt
+        run: |
+          (cd dist-artifacts && LC_ALL=C sha256sum *) > SHA256SUMS.txt
+          mv SHA256SUMS.txt dist-artifacts/SHA256SUMS.txt
+          ls -lh dist-artifacts/
+          cat dist-artifacts/SHA256SUMS.txt
+
+      - name: Generate Release Notes (git-cliff)
+        id: git-cliff
+        uses: orhun/git-cliff-action@v4
+        with:
+          config: cliff.toml
+          args: --current --strip all --verbose
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          OUTPUT: release-notes.md
+
+      - name: Preview Release Notes
+        run: cat "${{ steps.git-cliff.outputs.changelog }}"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          name: AssetStudioRust ${{ github.ref_name }}
+          body_path: ${{ steps.git-cliff.outputs.changelog }}
+          prerelease: ${{ needs.prepare.outputs.is_prerelease == 'true' }}
+          generate_release_notes: false
           files: dist-artifacts/*

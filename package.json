@@ -17,7 +17,10 @@
     "dist:dir": "pnpm --filter @assetstudio/app dist:dir",
     "dist": "pnpm --filter @assetstudio/app dist",
     "dev": "pnpm --filter @assetstudio/app dev",
-    "start": "pnpm --filter @assetstudio/app start"
+    "start": "pnpm --filter @assetstudio/app start",
+    "changelog": "git-cliff -o CHANGELOG.md",
+    "changelog:unreleased": "git-cliff --unreleased --strip all",
+    "release": "node scripts/release.mjs"
   },
   "devDependencies": {
     "lint-staged": "^17.7.0",
