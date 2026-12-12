@@ -1,6 +1,5 @@
 appId: com.assetstudiorust.app
 productName: AssetStudioRust
-executableName: assetstudio-rust
 copyright: Copyright © AssetStudioRust Contributors
 directories:
   buildResources: build
@@ -50,6 +49,7 @@ nsis:
 linux:
   icon: build/icons
   category: Development
+  executableName: assetstudio-rust
   artifactName: "${productName}-${version}-linux-${arch}.${ext}"
   target:
     - target: AppImage
