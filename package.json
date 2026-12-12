@@ -11,6 +11,8 @@
     "test:rust": "cargo test --workspace",
     "typecheck": "pnpm --filter @assetstudio/app typecheck",
     "build": "pnpm --filter @assetstudio/app build",
+    "dist:dir": "pnpm --filter @assetstudio/app dist:dir",
+    "dist": "pnpm --filter @assetstudio/app dist",
     "dev": "pnpm --filter @assetstudio/app dev",
     "start": "pnpm --filter @assetstudio/app start"
   }

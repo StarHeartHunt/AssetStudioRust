@@ -1,6 +1,8 @@
 {
   "name": "@assetstudio/app",
   "version": "0.20.0",
+  "description": "AssetStudioRust Desktop App (Rust Core + Electron + Nuxt 4)",
+  "author": "AssetStudioRust Contributors",
   "private": true,
   "type": "module",
   "main": "dist-electron/main.cjs",
@@ -10,6 +12,8 @@
     "build:nuxt": "nuxt generate",
     "typecheck": "nuxi typecheck",
     "build": "pnpm run build:electron && pnpm run build:nuxt",
+    "dist:dir": "pnpm run build && electron-builder --config electron-builder.yml --dir",
+    "dist": "pnpm run build && electron-builder --config electron-builder.yml",
     "dev": "pnpm run build:electron && concurrently -k \"nuxt dev --port 3000\" \"wait-on http://localhost:3000 && cross-env NUXT_DEV_SERVER_URL=http://localhost:3000 electron .\"",
     "start": "pnpm run build && electron ."
   },
@@ -26,6 +30,7 @@
     "concurrently": "^9.1.2",
     "cross-env": "^7.0.3",
     "electron": "^35.2.0",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.25.4",
     "typescript": "^5.8.3",
     "vue-tsc": "^3.4.1",
