@@ -3,7 +3,7 @@ import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { ZoomIn, ZoomOut, Maximize, Copy, FolderOpen, FileUp, Sparkles } from '@lucide/vue'
 import type { SpriteMaskMode } from '~/types/assetstudio'
 
-const { state, isWeb, loadPreview, loadPaths, jumpToAssets, runExportLive2D } = useAssetStudio()
+const { state, logoUrl, isWeb, loadPreview, loadPaths, jumpToAssets, runExportLive2D } = useAssetStudio()
 
 // Texture / Sprite pan & zoom state
 const zoom = ref(1)
@@ -230,6 +230,14 @@ const channelNames = ['R', 'G', 'B', 'A'] as const
         text-align: center;
       "
     >
+      <img
+        :src="logoUrl"
+        alt="AssetStudioRust Logo"
+        width="84"
+        height="84"
+        draggable="false"
+        style="width: 84px; height: 84px; filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.24))"
+      >
       <div style="font-size: 20px; font-weight: 700; color: var(--text)">
         AssetStudioRust
       </div>

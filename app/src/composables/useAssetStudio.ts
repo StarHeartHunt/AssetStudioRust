@@ -134,7 +134,10 @@ function toPlain<T>(value: T): T {
 
 export function useAssetStudio() {
   const api = () => window.assetStudio
-  const appVersion = String(useRuntimeConfig().public.appVersion || '0.0.0')
+  const runtimeConfig = useRuntimeConfig()
+  const appVersion = String(runtimeConfig.public.appVersion || '0.0.0')
+  const appBaseURL = String(runtimeConfig.app?.baseURL || '/')
+  const logoUrl = `${appBaseURL.endsWith('/') ? appBaseURL : `${appBaseURL}/`}logo.png`
   const isWeb = computed(() => Boolean(typeof window !== 'undefined' && window.assetStudio?.isWeb))
 
   const effectiveTheme = computed<'light' | 'dark'>(() => {
@@ -726,6 +729,7 @@ export function useAssetStudio() {
   return {
     state,
     appVersion,
+    logoUrl,
     isWeb,
     effectiveTheme,
     init,

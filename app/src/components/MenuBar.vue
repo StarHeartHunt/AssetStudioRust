@@ -5,6 +5,8 @@ import type { ColorTheme } from '~/types/assetstudio'
 
 const {
   state,
+  appVersion,
+  logoUrl,
   isWeb,
   loadPaths,
   resetSession,
@@ -152,6 +154,22 @@ function onQuit() {
 
 <template>
   <header class="as-menubar">
+    <!-- BRAND LOGO -->
+    <button
+      class="as-menu-btn as-brand-btn"
+      :title="`About AssetStudioRust v${appVersion}`"
+      @click="closeMenus(); state.openDialog = 'about'"
+    >
+      <img
+        :src="logoUrl"
+        alt="AssetStudioRust"
+        class="as-brand-logo"
+        width="18"
+        height="18"
+        draggable="false"
+      >
+    </button>
+
     <!-- FILE -->
     <div class="as-menu-trigger">
       <button class="as-menu-btn" :class="{ open: openMenu === 'file' }" @click="toggleMenu('file')">

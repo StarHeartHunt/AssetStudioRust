@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { X } from '@lucide/vue'
 
-const { state, appVersion, isWeb } = useAssetStudio()
+const { state, appVersion, logoUrl, isWeb } = useAssetStudio()
 </script>
 
 <template>
@@ -15,17 +15,27 @@ const { state, appVersion, isWeb } = useAssetStudio()
       </div>
 
       <div class="as-modal-body" style="user-select: text">
-        <div>
-          <div style="font-size: 16px; font-weight: 700">
-            AssetStudioRust v{{ appVersion }}
-          </div>
-          <div style="color: var(--text-muted); margin-top: 2px">
-            <template v-if="isWeb">
-              High-performance pure-Rust core compiled to WebAssembly + Nuxt 4 / Vue 3, running 100% locally in your browser.
-            </template>
-            <template v-else>
-              High-performance Rust core + Electron + Nuxt 4 / Vue 3 reimplementation aligned with AssetStudio &amp; AssetStudioMod.
-            </template>
+        <div style="display: flex; align-items: center; gap: 14px">
+          <img
+            :src="logoUrl"
+            alt="AssetStudioRust Logo"
+            width="56"
+            height="56"
+            draggable="false"
+            style="width: 56px; height: 56px; flex-shrink: 0; filter: drop-shadow(0 3px 10px rgba(0, 0, 0, 0.22))"
+          >
+          <div>
+            <div style="font-size: 16px; font-weight: 700">
+              AssetStudioRust v{{ appVersion }}
+            </div>
+            <div style="color: var(--text-muted); margin-top: 2px">
+              <template v-if="isWeb">
+                High-performance pure-Rust core compiled to WebAssembly + Nuxt 4 / Vue 3, running 100% locally in your browser.
+              </template>
+              <template v-else>
+                High-performance Rust core + Electron + Nuxt 4 / Vue 3 reimplementation aligned with AssetStudio &amp; AssetStudioMod.
+              </template>
+            </div>
           </div>
         </div>
 

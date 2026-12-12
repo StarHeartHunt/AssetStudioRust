@@ -1,4 +1,8 @@
-# AssetStudioRust
+<p align="center">
+  <img src="app/public/logo.png" alt="AssetStudioRust Logo" width="112" height="112" />
+</p>
+
+<h1 align="center">AssetStudioRust</h1>
 
 A high-performance Unity & Tuanjie asset explorer, previewer, and exporter with a **pure-Rust core**, **Electron + Nuxt 4 (Vue 3)** desktop app, **CLI**, and a **100% client-side WebAssembly (WASM) web app**, faithfully aligned with [AssetStudio](https://github.com/Perfare/AssetStudio) and [AssetStudioMod](https://github.com/aelurum/AssetStudio).
 

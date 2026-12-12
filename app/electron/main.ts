@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, net, shell, clipboard } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, protocol, net, shell, clipboard } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -113,13 +113,37 @@ function registerAppProtocol(): void {
   })
 }
 
+function resolveExistingPath(candidates: string[]): string | undefined {
+  return candidates.find(p => fs.existsSync(p))
+}
+
+function resolveWindowIconPath(): string | undefined {
+  return resolveExistingPath([
+    path.join(__dirname, '..', '.output', 'public', 'icon-512.png'),
+    path.join(__dirname, '..', 'public', 'icon-512.png'),
+    path.join(__dirname, '..', 'build', 'icon.png')
+  ])
+}
+
+function resolveMacDockIconPath(): string | undefined {
+  return resolveExistingPath([
+    path.join(__dirname, '..', 'build', 'icon-mac.png'),
+    path.join(__dirname, '..', '.output', 'public', 'icon-512.png'),
+    path.join(__dirname, '..', 'public', 'icon-512.png')
+  ])
+}
+
 function createWindow(): void {
+  const iconPath = resolveWindowIconPath()
+  const windowIcon = iconPath ? nativeImage.createFromPath(iconPath) : undefined
+
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 760,
     minWidth: 640,
     minHeight: 420,
     title: `AssetStudioRust v${app.getVersion()}`,
+    icon: windowIcon && !windowIcon.isEmpty() ? windowIcon : undefined,
     backgroundColor: '#f3f4f6',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -171,6 +195,22 @@ app.whenReady().then(() => {
     } catch {
       // ignore
     }
+  }
+
+  if (process.platform === 'darwin') {
+    const dockIconPath = !app.isPackaged ? resolveMacDockIconPath() : undefined
+    if (dockIconPath) {
+      const dockIcon = nativeImage.createFromPath(dockIconPath)
+      if (!dockIcon.isEmpty()) {
+        app.dock?.setIcon(dockIcon)
+      }
+    }
+    app.setAboutPanelOptions({
+      applicationName: 'AssetStudioRust',
+      applicationVersion: app.getVersion(),
+      copyright: 'Copyright © AssetStudioRust Contributors',
+      ...(dockIconPath ? { iconPath: dockIconPath } : {})
+    })
   }
 
   registerAppProtocol()

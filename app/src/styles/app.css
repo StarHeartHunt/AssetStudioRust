@@ -135,6 +135,17 @@ html, body, #__nuxt, #root {
   background: var(--surface-hover);
 }
 
+.as-brand-btn {
+  padding: 2px 4px;
+  margin-right: 2px;
+}
+
+.as-brand-logo {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
 .as-menu-spacer {
   flex: 1;
 }
