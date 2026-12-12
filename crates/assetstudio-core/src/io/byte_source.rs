@@ -215,6 +215,14 @@ fn read_exact_file_at(file: &File, mut abs_offset: u64, mut buf: &mut [u8]) -> i
     Ok(())
 }
 
+#[cfg(not(any(unix, windows)))]
+fn read_exact_file_at(_file: &File, _abs_offset: u64, _buf: &mut [u8]) -> io::Result<()> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "positional file reads are unavailable on this target",
+    ))
+}
+
 /// A `Read + Seek` cursor over a `ByteSource` (useful for `zip`, `lzma-rs`, `brotli`, `flate2`).
 pub struct ByteSourceCursor {
     source: ByteSource,

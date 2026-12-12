@@ -5,6 +5,7 @@
 /app/.output
 /app/dist
 /app/dist-electron
+/app/public/wasm
 /app/release
 /app/out
 /AssetStudioOutput

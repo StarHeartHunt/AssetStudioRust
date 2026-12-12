@@ -60,7 +60,17 @@ async function onDrop(e: DragEvent) {
   e.preventDefault()
   dragCounter = 0
   isDragOver.value = false
-  const files = e.dataTransfer?.files
+  if (!e.dataTransfer) return
+
+  if (window.assetStudio.registerDroppedTransfer) {
+    const paths = await window.assetStudio.registerDroppedTransfer(e.dataTransfer)
+    if (paths.length > 0) {
+      await loadPaths(paths)
+    }
+    return
+  }
+
+  const files = e.dataTransfer.files
   if (!files || files.length === 0) return
 
   const paths: string[] = []

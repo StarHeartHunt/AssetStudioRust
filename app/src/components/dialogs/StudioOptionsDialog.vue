@@ -3,7 +3,7 @@ import { ref, onMounted } from 'vue'
 import { X, FolderOpen } from 'lucide-vue-next'
 import type { StudioOptions } from '~/types/assetstudio'
 
-const { state, saveStudioOptions, selectAssemblyFolder } = useAssetStudio()
+const { state, isWeb, saveStudioOptions, selectAssemblyFolder } = useAssetStudio()
 
 const draft = ref<StudioOptions>({ ...state.studioOptions })
 
@@ -68,7 +68,7 @@ async function onApply() {
           </div>
         </fieldset>
 
-        <fieldset class="as-fieldset">
+        <fieldset v-if="!isWeb" class="as-fieldset">
           <legend>Memory &amp; Disk Cache</legend>
           <div class="as-row">
             <label>

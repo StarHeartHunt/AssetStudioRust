@@ -195,6 +195,86 @@ impl AssetsManager {
         Ok(())
     }
 
+    /// Loads multiple in-memory files (e.g. browser file/folder selection in WebAssembly),
+    /// handling `.asmo` options, `.split0/.split1...` merging, `.resS`/`.resource` resolution,
+    /// AssetBundles, WebFiles, Zip/APK archives, GZip/Brotli, and cross-file references.
+    pub fn load_from_memory_files(&mut self, files: Vec<(String, Vec<u8>)>) -> Result<()> {
+        let mut split_groups: HashMap<String, Vec<(usize, Vec<u8>)>> = HashMap::new();
+        let mut normal_files: Vec<(String, Vec<u8>)> = Vec::new();
+
+        // 1. Load any `.asmo` GameSpecificOptions files first (matching desktop behavior)
+        for (name, data) in files {
+            if name.to_ascii_lowercase().ends_with(".asmo") {
+                match GameSpecificOptions::load_asmo_bytes(&data) {
+                    Ok(opts) => {
+                        self.logger.info(format!("Loaded game options from {name}"));
+                        self.options.game_specific = opts;
+                    }
+                    Err(e) => {
+                        self.logger
+                            .warn(format!("Failed to load .asmo {name}: {e}"));
+                    }
+                }
+                continue;
+            }
+            if let Some((base, idx)) = parse_split_suffix(&name) {
+                split_groups.entry(base).or_default().push((idx, data));
+            } else {
+                normal_files.push((name, data));
+            }
+        }
+
+        // 2. Merge `.split0/.split1...` sequences in memory
+        for (base, mut parts) in split_groups {
+            parts.sort_by_key(|(idx, _)| *idx);
+            let total_len: usize = parts.iter().map(|(_, b)| b.len()).sum();
+            let mut merged = Vec::with_capacity(total_len);
+            for (_, data) in parts {
+                merged.extend_from_slice(&data);
+            }
+            normal_files.push((base, merged));
+        }
+
+        if normal_files.is_empty() {
+            return Ok(());
+        }
+
+        // 3. Load all file readers (resources are registered before objects are read)
+        let mut import_files = Vec::new();
+        let mut import_hash = HashSet::new();
+        let mut noexist = HashSet::new();
+        let total = normal_files.len();
+        for (i, (name, data)) in normal_files.into_iter().enumerate() {
+            self.progress
+                .report(i + 1, total, Some(&format!("Loading {name}")));
+            match FileReader::new(name.clone(), ByteSource::from_vec(data)) {
+                Ok(reader) => {
+                    if let Err(e) = self.load_file_reader(
+                        reader,
+                        true,
+                        &mut import_files,
+                        &mut import_hash,
+                        &mut noexist,
+                    ) {
+                        if matches!(e, AssetStudioError::Unsupported(_)) {
+                            self.logger.error(format!("{e}"));
+                            return Err(e);
+                        }
+                        self.logger.error(format!("Error loading {name}: {e}"));
+                    }
+                }
+                Err(e) => {
+                    self.logger.error(format!("Unable to read {name}: {e}"));
+                }
+            }
+        }
+
+        // 4. Parse all objects and resolve cross-references
+        self.read_assets()?;
+        self.process_assets();
+        Ok(())
+    }
+
     fn load_file_reader(
         &mut self,
         mut file_reader: FileReader,
@@ -838,6 +918,64 @@ impl AssetsManager {
         }
 
         Ok(count)
+    }
+
+    /// Extracts/decompresses a bundle or web archive from raw bytes into `(relative_path, bytes)` pairs.
+    pub fn extract_archive_bytes(&self, name: &str, data: Vec<u8>) -> Result<Vec<(String, Vec<u8>)>> {
+        let mut fr = FileReader::new(name.to_string(), ByteSource::from_vec(data))?;
+        let mut out = Vec::new();
+
+        match fr.file_type {
+            FileType::BundleFile => {
+                let root_source = fr.reader.source().clone();
+                let mut current_offset = fr.reader.position();
+                let mut is_multi = false;
+                let mut bundle_idx = 0usize;
+
+                loop {
+                    let sub_src = root_source.slice_from(current_offset)?;
+                    let mut br = EndianReader::new(sub_src, EndianType::BigEndian);
+                    let bundle =
+                        BundleFile::parse(&mut br, &self.options, self.logger.as_ref(), is_multi)?;
+                    for sf in bundle.file_list {
+                        let rel = if bundle_idx == 0 {
+                            sf.file_name
+                        } else {
+                            format!("bundle_{bundle_idx}/{}", sf.file_name)
+                        };
+                        let bytes = sf.source.read_all()?;
+                        out.push((rel, bytes));
+                    }
+                    if !bundle.is_data_after_bundle {
+                        break;
+                    }
+                    let next_off = current_offset + bundle.end_position;
+                    if next_off >= root_source.len() {
+                        break;
+                    }
+                    let probe = FileReader::new(
+                        format!("{}_0x{next_off:X}", fr.full_path),
+                        root_source.slice_from(next_off)?,
+                    )?;
+                    if probe.file_type != FileType::BundleFile {
+                        break;
+                    }
+                    current_offset = next_off + probe.reader.position();
+                    is_multi = true;
+                    bundle_idx += 1;
+                }
+            }
+            FileType::WebFile => {
+                let web = WebFile::parse(&mut fr.reader)?;
+                for sf in web.file_list {
+                    let bytes = sf.source.read_all()?;
+                    out.push((sf.file_name, bytes));
+                }
+            }
+            _ => {}
+        }
+
+        Ok(out)
     }
 }
 

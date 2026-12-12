@@ -2,6 +2,7 @@ use assetstudio_core::classes::{MonoBehaviour, MonoScript, ObjectKey, ParsedObje
 use assetstudio_core::typetree::{ALIGN_BYTES_FLAG, TYPE_FLAG_IS_ARRAY, TypeTree, TypeTreeNode};
 use assetstudio_core::{AssetsManager, UnityVersion};
 use parking_lot::RwLock;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use unity_typetree_gen::AssemblyTypeTreeGenerator;
 
@@ -9,7 +10,9 @@ use unity_typetree_gen::AssemblyTypeTreeGenerator;
 /// plus hardcoded Live2D Cubism fallback schemas matching AssetStudioMod.
 pub struct AssemblyLoader {
     assembly_dir: RwLock<Option<PathBuf>>,
-    generators: RwLock<std::collections::HashMap<String, AssemblyTypeTreeGenerator>>,
+    memory_assemblies: RwLock<HashMap<String, Vec<u8>>>,
+    memory_label: RwLock<Option<String>>,
+    generators: RwLock<HashMap<String, AssemblyTypeTreeGenerator>>,
 }
 
 impl Default for AssemblyLoader {
@@ -22,21 +25,45 @@ impl AssemblyLoader {
     pub fn new() -> Self {
         Self {
             assembly_dir: RwLock::new(None),
-            generators: RwLock::new(std::collections::HashMap::new()),
+            memory_assemblies: RwLock::new(HashMap::new()),
+            memory_label: RwLock::new(None),
+            generators: RwLock::new(HashMap::new()),
         }
     }
 
     pub fn set_assembly_dir(&self, dir: Option<PathBuf>) {
         *self.assembly_dir.write() = dir;
+        self.memory_assemblies.write().clear();
+        *self.memory_label.write() = None;
+        self.generators.write().clear();
+    }
+
+    /// Loads .NET `.dll` assemblies directly from memory (for WebAssembly / browser folder selection).
+    pub fn set_memory_assemblies(&self, label: Option<String>, files: Vec<(String, Vec<u8>)>) {
+        *self.assembly_dir.write() = None;
+        let mut map = HashMap::with_capacity(files.len());
+        for (name, bytes) in files {
+            let fname = Path::new(&name)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or(name);
+            map.insert(fname.to_ascii_lowercase(), bytes);
+        }
+        let has_files = !map.is_empty();
+        *self.memory_assemblies.write() = map;
+        *self.memory_label.write() = if has_files { label } else { None };
         self.generators.write().clear();
     }
 
     pub fn assembly_dir(&self) -> Option<PathBuf> {
-        self.assembly_dir.read().clone()
+        self.assembly_dir
+            .read()
+            .clone()
+            .or_else(|| self.memory_label.read().as_ref().map(PathBuf::from))
     }
 
     pub fn is_loaded(&self) -> bool {
-        self.assembly_dir.read().is_some()
+        self.assembly_dir.read().is_some() || !self.memory_assemblies.read().is_empty()
     }
 
     /// Generates a complete `TypeTree` for a `MonoBehaviour` using loaded .NET assemblies or Live2D fallbacks.
@@ -55,15 +82,91 @@ impl AssemblyLoader {
             _ => return None,
         };
 
-        // 1. Try .NET assembly metadata generation if assembly folder is configured
+        // 1. Try in-memory .NET assemblies (WebAssembly / browser folder)
+        if !self.memory_assemblies.read().is_empty() {
+            if let Some(tt) = self.generate_from_memory_assemblies(version, script) {
+                return Some(tt);
+            }
+        }
+
+        // 2. Try on-disk .NET assembly folder
         if let Some(dir) = self.assembly_dir.read().clone() {
             if let Some(tt) = self.generate_from_assemblies(&dir, version, script) {
                 return Some(tt);
             }
         }
 
-        // 2. Fallback: hardcoded Live2D Cubism TypeTrees (AssetStudioMod compatibility!)
+        // 3. Fallback: hardcoded Live2D Cubism TypeTrees (AssetStudioMod compatibility!)
         generate_cubism_fallback_typetree(&script.class_name, version)
+    }
+
+    fn generate_from_memory_assemblies(
+        &self,
+        version: &UnityVersion,
+        script: &MonoScript,
+    ) -> Option<TypeTree> {
+        let ver_key = version.full_version.clone();
+        let rabex_ver = parse_rabex_version(version);
+
+        let mem = self.memory_assemblies.read();
+        let loader = |name: &str| -> std::io::Result<Vec<u8>> {
+            let lower = name.to_ascii_lowercase();
+            let with_dll = if lower.ends_with(".dll") {
+                lower.clone()
+            } else {
+                format!("{lower}.dll")
+            };
+            mem.get(&lower)
+                .or_else(|| mem.get(&with_dll))
+                .cloned()
+                .ok_or_else(|| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::NotFound,
+                        format!("assembly not found: {name}"),
+                    )
+                })
+        };
+
+        let mut gens = self.generators.write();
+        let generator = gens
+            .entry(ver_key)
+            .or_insert_with(|| AssemblyTypeTreeGenerator::new(rabex_ver));
+
+        let mut asm_name = script.assembly_name.clone();
+        if !asm_name.is_empty() && !asm_name.ends_with(".dll") {
+            asm_name.push_str(".dll");
+        }
+
+        let maybe_node = generator
+            .generate(&loader, &asm_name, &script.name_space, &script.class_name)
+            .ok()
+            .flatten()
+            .or_else(|| {
+                if asm_name.eq_ignore_ascii_case("UnityEngine.dll") {
+                    for fname in mem.keys() {
+                        if fname.ends_with(".dll") {
+                            if let Ok(Some(node)) = generator.generate(
+                                &loader,
+                                fname,
+                                &script.name_space,
+                                &script.class_name,
+                            ) {
+                                return Some(node);
+                            }
+                        }
+                    }
+                }
+                None
+            })?;
+
+        let mut nodes = build_monobehaviour_header_nodes(version);
+        for child in &maybe_node.children {
+            flatten_rabex_node(child, 1, &mut nodes);
+        }
+        Some(TypeTree {
+            nodes,
+            string_buffer: Vec::new(),
+        })
     }
 
     fn generate_from_assemblies(
@@ -73,14 +176,7 @@ impl AssemblyLoader {
         script: &MonoScript,
     ) -> Option<TypeTree> {
         let ver_key = version.full_version.clone();
-        let rabex_ver = version
-            .full_version
-            .parse::<unity_typetree_gen::UnityVersion>()
-            .unwrap_or_else(|_| {
-                format!("{}.{}.{}f1", version.major.max(5), version.minor.max(0), version.patch.max(0))
-                    .parse()
-                    .unwrap()
-            });
+        let rabex_ver = parse_rabex_version(version);
 
         let mut gens = self.generators.write();
         let generator = gens
@@ -129,6 +225,22 @@ impl AssemblyLoader {
             string_buffer: Vec::new(),
         })
     }
+}
+
+fn parse_rabex_version(version: &UnityVersion) -> unity_typetree_gen::UnityVersion {
+    version
+        .full_version
+        .parse::<unity_typetree_gen::UnityVersion>()
+        .unwrap_or_else(|_| {
+            format!(
+                "{}.{}.{}f1",
+                version.major.max(5),
+                version.minor.max(0),
+                version.patch.max(0)
+            )
+            .parse()
+            .unwrap()
+        })
 }
 
 fn flatten_rabex_node(

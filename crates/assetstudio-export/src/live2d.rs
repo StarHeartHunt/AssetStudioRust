@@ -1,4 +1,5 @@
 use crate::assembly::AssemblyLoader;
+use crate::sink::{ExportSink, FsSink};
 use crate::texture::{ImageFormat, decode_texture2d, encode_image};
 use assetstudio_core::class_id::ClassIDType;
 use assetstudio_core::classes::{ObjectKey, ParsedObject};
@@ -251,6 +252,29 @@ pub fn export_live2d_model(
     options: &Live2DOptions,
     explicit_clips: Option<&[ObjectKey]>,
 ) -> Result<PathBuf> {
+    export_live2d_model_with_sink(
+        manager,
+        assembly_loader,
+        moc_key,
+        container_map,
+        output_root,
+        options,
+        explicit_clips,
+        &FsSink,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn export_live2d_model_with_sink(
+    manager: &AssetsManager,
+    assembly_loader: &AssemblyLoader,
+    moc_key: ObjectKey,
+    container_map: &HashMap<ObjectKey, String>,
+    output_root: &Path,
+    options: &Live2DOptions,
+    explicit_clips: Option<&[ObjectKey]>,
+    sink: &dyn ExportSink,
+) -> Result<PathBuf> {
     let moc_container = container_map
         .get(&moc_key)
         .map(String::as_str)
@@ -282,11 +306,11 @@ pub fn export_live2d_model(
     let tex_dir = dest_dir.join("textures");
     let motions_dir = dest_dir.join("motions");
     let exp_dir = dest_dir.join("expressions");
-    std::fs::create_dir_all(&dest_dir)?;
+    sink.create_dir_all(&dest_dir)?;
 
     // 1. Write .moc3
     let moc_filename = format!("{model_name}.moc3");
-    std::fs::write(dest_dir.join(&moc_filename), &parsed.moc_bytes)?;
+    sink.write_file(&dest_dir.join(&moc_filename), &parsed.moc_bytes)?;
 
     // 2. Collect sibling assets (textures, clips, expressions) by container base or source file
     let base_container = moc_container
@@ -325,9 +349,9 @@ pub fn export_live2d_model(
                 }
                 if let Ok(img) = decode_texture2d(tex, true) {
                     if let Ok(png) = encode_image(&img, ImageFormat::Png) {
-                        std::fs::create_dir_all(&tex_dir)?;
+                        sink.create_dir_all(&tex_dir)?;
                         let tname = format!("{}.png", sanitize_filename(&tex.name));
-                        std::fs::write(tex_dir.join(&tname), png)?;
+                        sink.write_file(&tex_dir.join(&tname), &png)?;
                         texture_refs.push(format!("textures/{tname}"));
                     }
                 }
@@ -343,13 +367,13 @@ pub fn export_live2d_model(
                 if script_name == "CubismExpressionData" {
                     let tt = assembly_loader.generate_typetree(manager, k, mb);
                     if let Some(json) = manager.dump_object_json(k, tt.as_ref()) {
-                        std::fs::create_dir_all(&exp_dir)?;
+                        sink.create_dir_all(&exp_dir)?;
                         let ename = sanitize_filename(&mb.name);
                         let rel = format!("expressions/{ename}.exp3.json");
                         let exp_doc = build_exp3_json(&json);
-                        std::fs::write(
-                            dest_dir.join(&rel),
-                            serde_json::to_string_pretty(&exp_doc)?,
+                        sink.write_file(
+                            &dest_dir.join(&rel),
+                            serde_json::to_string_pretty(&exp_doc)?.as_bytes(),
                         )?;
                         expression_refs.push(serde_json::json!({
                             "Name": ename,
@@ -396,10 +420,13 @@ pub fn export_live2d_model(
                 manager.objects.get(&ck).map(|o| &o.parsed)
             {
                 if let Some(m3) = convert_clip_to_motion3(clip, &path_hash_map) {
-                    std::fs::create_dir_all(&motions_dir)?;
+                    sink.create_dir_all(&motions_dir)?;
                     let mname = sanitize_filename(&clip.name);
                     let rel = format!("motions/{mname}.motion3.json");
-                    std::fs::write(dest_dir.join(&rel), serde_json::to_string_pretty(&m3)?)?;
+                    sink.write_file(
+                        &dest_dir.join(&rel),
+                        serde_json::to_string_pretty(&m3)?.as_bytes(),
+                    )?;
                     motion_refs
                         .entry(mname)
                         .or_default()
@@ -425,9 +452,9 @@ pub fn export_live2d_model(
             "Id": id, "Name": id
         })).collect::<Vec<_>>()
     });
-    std::fs::write(
-        dest_dir.join(&cdi_filename),
-        serde_json::to_string_pretty(&cdi_json)?,
+    sink.write_file(
+        &dest_dir.join(&cdi_filename),
+        serde_json::to_string_pretty(&cdi_json)?.as_bytes(),
     )?;
 
     // 5. Write .model3.json
@@ -450,9 +477,9 @@ pub fn export_live2d_model(
             { "Target": "Parameter", "Name": "LipSync", "Ids": [] }
         ]
     });
-    std::fs::write(
-        dest_dir.join(format!("{model_name}.model3.json")),
-        serde_json::to_string_pretty(&model3)?,
+    sink.write_file(
+        &dest_dir.join(format!("{model_name}.model3.json")),
+        serde_json::to_string_pretty(&model3)?.as_bytes(),
     )?;
 
     Ok(dest_dir)

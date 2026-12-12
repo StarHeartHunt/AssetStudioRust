@@ -1,6 +1,8 @@
 # AssetStudioRust
 
-A high-performance Unity asset explorer, previewer, and exporter with a **pure-Rust core** and an **Electron + Nuxt 4 (Vue 3)** desktop frontend, faithfully aligned with [AssetStudio](https://github.com/Perfare/AssetStudio) and [AssetStudioMod](https://github.com/aelurum/AssetStudio).
+A high-performance Unity & Tuanjie asset explorer, previewer, and exporter with a **pure-Rust core**, **Electron + Nuxt 4 (Vue 3)** desktop app, **CLI**, and a **100% client-side WebAssembly (WASM) web app**, faithfully aligned with [AssetStudio](https://github.com/Perfare/AssetStudio) and [AssetStudioMod](https://github.com/aelurum/AssetStudio).
+
+> **Online Web Version (WebAssembly)**: Try it directly in your browser at **[starhearthunt.github.io/AssetStudioRust](https://starhearthunt.github.io/AssetStudioRust/)** — runs 100% locally in a Web Worker (your files never leave your device).
 
 ## Architecture
 
@@ -10,19 +12,22 @@ AssetStudioRust/
 ├── pnpm-workspace.yaml       # pnpm workspace root (packages: ['app'])
 ├── package.json              # Root workspace scripts (Rust + App orchestration)
 ├── crates/
-│   ├── assetstudio-core/     # Pure-Rust Unity binary parser & AssetsManager
+│   ├── assetstudio-core/     # Pure-Rust Unity binary parser & AssetsManager (native + wasm32)
 │   ├── assetstudio-export/   # Pure-Rust decoders, preview builders, FBX/GLB/OBJ/Live2D/audio/image exporters
 │   ├── assetstudio-napi/     # ABI-stable N-API native addon (app/native/assetstudio_napi.node)
+│   ├── assetstudio-wasm/     # WebAssembly bindings (wasm-bindgen) for the online Web app
 │   └── assetstudio-cli/      # CLI aligned with AssetStudioModCLI
-├── app/                      # @assetstudio/app (Electron + Nuxt 4 + Vue 3 workspace package)
+├── app/                      # @assetstudio/app (Electron + Web WASM + Nuxt 4 + Vue 3 workspace package)
 │   ├── electron/             # Main process (app:// protocol + IPC + N-API host) & Preload bridge
-│   ├── src/                  # Nuxt 4 SPA (Vue 3, @tanstack/vue-virtual, Three.js, lucide-vue-next)
+│   ├── src/                  # Nuxt 4 SPA (Vue 3, @tanstack/vue-virtual, Three.js, lucide-vue-next, WASM Web Worker)
 │   ├── native/               # Built N-API binary (assetstudio_napi.node)
+│   ├── public/wasm/          # Built WebAssembly engine (assetstudio_wasm.js + assetstudio_wasm_bg.wasm)
 │   ├── nuxt.config.ts
 │   ├── tsconfig.json
 │   └── package.json
 └── scripts/
     ├── build-native.mjs      # Builds assetstudio-napi -> app/native/assetstudio_napi.node
+    ├── build-wasm.mjs        # Builds assetstudio-wasm -> app/public/wasm/
     └── build-electron.mjs    # Bundles app/electron/{main,preload}.ts -> app/dist-electron/
 ```
 
@@ -77,7 +82,21 @@ pnpm run start          # Builds Electron + Nuxt 4 SPA and launches Electron
 pnpm run dev
 ```
 
-### 3. CLI Usage
+### 3. Build & Run Web (WebAssembly) Version
+```bash
+rustup target add wasm32-unknown-unknown
+# Install wasm-bindgen-cli matching Cargo.lock version (e.g. 0.2.130)
+pnpm run build:wasm -- --release
+pnpm run dev:web        # Local browser dev server at http://localhost:3000
+# Or generate a deployable static site (app/.output/public):
+pnpm run build:web
+# For GitHub Pages subpath deployment:
+NUXT_APP_BASE_URL=/AssetStudioRust/ pnpm run build:web
+```
+
+> **Note on WebAssembly vs Desktop**: The Web version runs the exact same Rust engine inside a Web Worker with zero server uploads. Single-asset exports download directly; multi-file exports (folders, FBX + textures, Live2D, batch exports, archive extraction) are packaged into a `.zip` in-browser. Desktop/CLI additionally supports disk-cache bundle decompression for multi-GB bundles, multi-threaded Rayon exports, and FSB5 Vorbis transcoding.
+
+### 4. CLI Usage
 ```bash
 pnpm run build:cli
 ./target/release/assetstudio-cli <input_path> -m info

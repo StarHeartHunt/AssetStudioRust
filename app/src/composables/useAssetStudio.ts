@@ -135,6 +135,7 @@ function toPlain<T>(value: T): T {
 export function useAssetStudio() {
   const api = () => window.assetStudio
   const appVersion = String(useRuntimeConfig().public.appVersion || '0.0.0')
+  const isWeb = computed(() => Boolean(typeof window !== 'undefined' && window.assetStudio?.isWeb))
 
   const effectiveTheme = computed<'light' | 'dark'>(() => {
     if (state.colorTheme === 'light' || state.colorTheme === 'dark') {
@@ -522,14 +523,14 @@ export function useAssetStudio() {
       state.statusText = 'No assets to export.'
       return
     }
-    const dir = await api().openFolder(`Export ${scope} assets (${mode})`)
+    const dir = await api().openFolder(`Export ${scope} assets (${mode})`, 'export')
     if (!dir) return
     state.busy = true
     state.progressLabel = `Exporting ${ids.length} asset(s)...`
     try {
       const summary: ExportSummary = await api().exportAssets(toPlain(ids), dir, mode)
       state.statusText = `Finished exporting: ${summary.exported} exported, ${summary.skipped} skipped, ${summary.failed} failed.`
-      if (summary.exported > 0 && state.exportOptions?.open_after_export) {
+      if (!isWeb.value && summary.exported > 0 && state.exportOptions?.open_after_export) {
         await api().openPath(dir)
       }
     } catch (e) {
@@ -564,14 +565,14 @@ export function useAssetStudio() {
       state.statusText = 'Select an Animator asset first.'
       return
     }
-    const dir = await api().openFolder('Select export folder for Animator')
+    const dir = await api().openFolder('Select export folder for Animator', 'export')
     if (!dir) return
     state.busy = true
     state.progressLabel = `Exporting Animator ${animator.name}...`
     try {
       const outPath = await api().exportAnimator(animator.id, toPlain(state.selectedAnimationClipOrder), dir, asGlb)
       state.statusText = `Exported Animator to ${outPath}`
-      if (state.exportOptions?.open_after_export) {
+      if (!isWeb.value && state.exportOptions?.open_after_export) {
         await api().openPath(dir)
       }
     } catch (e) {
@@ -616,7 +617,7 @@ export function useAssetStudio() {
       return
     }
 
-    const dir = await api().openFolder('Select output folder for 3D models')
+    const dir = await api().openFolder('Select output folder for 3D models', 'export')
     if (!dir) return
     state.busy = true
     state.progressLabel = 'Exporting 3D models...'
@@ -626,7 +627,7 @@ export function useAssetStudio() {
           ? await api().exportSceneAllSplit(dir, asGlb)
           : await api().exportSceneSplit(checked, clips, dir, asGlb)
       state.statusText = `Exported ${summary.exported} model(s), skipped ${summary.skipped}, failed ${summary.failed}.`
-      if (summary.exported > 0 && state.exportOptions?.open_after_export) {
+      if (!isWeb.value && summary.exported > 0 && state.exportOptions?.open_after_export) {
         await api().openPath(dir)
       }
     } catch (e) {
@@ -638,7 +639,7 @@ export function useAssetStudio() {
   }
 
   async function runExportLive2D(mode: 'all' | 'selected' | 'selectedWithClips') {
-    const dir = await api().openFolder('Select output folder for Live2D Cubism models')
+    const dir = await api().openFolder('Select output folder for Live2D Cubism models', 'export')
     if (!dir) return
     const selected = Array.from(state.selectedAssetIds).map(id => state.assetsById.get(id)).filter(Boolean) as AssetItemDto[]
     const mocIds = mode === 'all' ? null : selected.filter(a => a.is_live2d_model).map(a => a.id)
@@ -648,7 +649,7 @@ export function useAssetStudio() {
     try {
       const summary: ExportSummary = await api().exportLive2d(mocIds, clipIds, dir)
       state.statusText = `Exported ${summary.exported} Live2D model(s), failed ${summary.failed}.`
-      if (summary.exported > 0 && state.exportOptions?.open_after_export) {
+      if (!isWeb.value && summary.exported > 0 && state.exportOptions?.open_after_export) {
         await api().openPath(dir)
       }
     } catch (e) {
@@ -668,14 +669,18 @@ export function useAssetStudio() {
       inputs = await api().openFiles({ title: 'Select bundle / web files to extract' })
     }
     if (inputs.length === 0) return
-    const outDir = await api().openFolder('Select output folder for extracted files')
+    const outDir = await api().openFolder('Select output folder for extracted files', 'export')
     if (!outDir) return
     state.busy = true
     state.progressLabel = 'Extracting archives...'
     try {
       const count = await api().extractArchives(inputs, outDir, isFolder)
-      state.statusText = `Extracted ${count} file(s) to ${outDir}`
-      await api().openPath(outDir)
+      state.statusText = isWeb.value
+        ? `Extracted ${count} file(s) (download started)`
+        : `Extracted ${count} file(s) to ${outDir}`
+      if (!isWeb.value) {
+        await api().openPath(outDir)
+      }
     } catch (e) {
       state.statusText = `Extract failed: ${e}`
     } finally {
@@ -721,6 +726,7 @@ export function useAssetStudio() {
   return {
     state,
     appVersion,
+    isWeb,
     effectiveTheme,
     init,
     applyTheme,

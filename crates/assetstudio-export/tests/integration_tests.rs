@@ -794,3 +794,70 @@ fn test_fake_header_blocks_at_end_and_gzip_bundles() {
     assert!(unpacked_dir.join("CAB-extract").is_file());
     let _ = PathBuf::from("done");
 }
+
+#[test]
+fn test_wasm_in_memory_pipeline_and_zip_exports() {
+    let sf_bytes = build_synthetic_serialized_file_2022();
+    let bundle_bytes = build_unityfs_bundle("CAB-wasm", &sf_bytes, false, b"");
+
+    // 1. Test .asmo bytes roundtrip + multi-file split merging in memory
+    let mut gopts = GameSpecificOptions::default();
+    gopts.custom_unity_version = Some(UnityVersion::parse("2022.3.20f1").unwrap());
+    let asmo_bytes = gopts.to_asmo_bytes().unwrap();
+    let parsed_opts = GameSpecificOptions::load_asmo_bytes(&asmo_bytes).unwrap();
+    assert_eq!(
+        parsed_opts.custom_unity_version.as_ref().map(|v| v.full_version.as_str()),
+        Some("2022.3.20f1")
+    );
+
+    let mid = bundle_bytes.len() / 2;
+    let mut session = StudioSession::new();
+    let ov = session
+        .load_from_memory_files(vec![
+            ("preset.asmo".into(), asmo_bytes),
+            ("game.bundle.split1".into(), bundle_bytes[mid..].to_vec()),
+            ("game.bundle.split0".into(), bundle_bytes[..mid].to_vec()),
+        ])
+        .unwrap();
+    assert_eq!(ov.product_name, "AssetStudioDemoGame");
+    assert_eq!(ov.unity_version, "2022.3.20f1");
+    assert!(ov.asset_count >= 5);
+
+    // 2. Test in-memory convert export + ZIP packing
+    let all_ids: Vec<usize> = (0..session.assets.len()).collect();
+    let (sum, files) = session
+        .export_by_ids_to_memory(&all_ids, ExportMode::Convert)
+        .unwrap();
+    assert_eq!(sum.failed, 0, "in-memory export errors: {:?}", sum.errors);
+    assert!(files.contains_key("Texture2D/HeroAlbedo.png"));
+    assert!(files.contains_key("Sprite/HeroIcon.png"));
+    assert!(files.contains_key("Mesh/TestTriangle.obj"));
+    assert!(files.contains_key("TextAsset/config.json"));
+    assert!(files.contains_key("AudioClip/BeepSFX.wav"));
+
+    let zip_bytes = assetstudio_export::pack_files_to_zip(&files).unwrap();
+    assert!(zip_bytes.starts_with(b"PK\x03\x04"));
+
+    // 3. Test in-memory GLB & FBX split export
+    let (glb_sum, glb_files) = session
+        .export_all_scene_objects_split_to_memory(true)
+        .unwrap();
+    assert_eq!(glb_sum.exported, 1);
+    assert!(glb_files["HeroRoot/HeroRoot.glb"].starts_with(b"glTF"));
+
+    let (fbx_sum, fbx_files) = session
+        .export_all_scene_objects_split_to_memory(false)
+        .unwrap();
+    assert_eq!(fbx_sum.exported, 1);
+    assert!(fbx_files["HeroRoot/HeroRoot.fbx"].starts_with(b"Kaydara FBX Binary"));
+
+    // 4. Test in-memory XML string & archive extraction
+    let xml = session.export_xml_by_ids_to_string(&all_ids, "assets.xml");
+    assert!(xml.contains("HeroAlbedo"));
+    let extracted = session
+        .manager
+        .extract_archive_bytes("game.bundle", bundle_bytes)
+        .unwrap();
+    assert_eq!(extracted.len(), 1);
+    assert_eq!(extracted[0].0, "CAB-wasm");
+}

@@ -6,6 +6,7 @@ export default withNuxt(
     ignores: [
       'dist-electron/**',
       'native/**',
+      'public/wasm/**',
       'release/**',
       'out/**'
     ]

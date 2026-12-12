@@ -5,6 +5,7 @@ import type { ColorTheme } from '~/types/assetstudio'
 
 const {
   state,
+  isWeb,
   loadPaths,
   resetSession,
   persistUiSetting,
@@ -128,11 +129,13 @@ async function onLoadAsmo() {
 
 async function onExportClasses() {
   closeMenus()
-  const dir = await window.assetStudio.openFolder('Select folder to export class structures')
+  const dir = await window.assetStudio.openFolder('Select folder to export class structures', 'export')
   if (!dir) return
   try {
     const count = await window.assetStudio.exportClassStructures(dir)
-    state.statusText = `Exported ${count} class structure(s) to ${dir}`
+    state.statusText = isWeb.value
+      ? `Exported ${count} class structure(s) (download started)`
+      : `Exported ${count} class structure(s) to ${dir}`
   } catch (e) {
     state.statusText = `Export class structures failed: ${e}`
   }
@@ -172,7 +175,7 @@ function onQuit() {
         <button class="as-menu-item" @click="closeMenus(); resetSession()">
           Clear
         </button>
-        <button class="as-menu-item" @click="onQuit">
+        <button v-if="!isWeb" class="as-menu-item" @click="onQuit">
           Exit
         </button>
       </div>
@@ -196,7 +199,7 @@ function onQuit() {
             Parse assets using their typetree
           </span>
         </button>
-        <button class="as-menu-item" @click="onToggleStudioOption('decompress_to_disk')">
+        <button v-if="!isWeb" class="as-menu-item" @click="onToggleStudioOption('decompress_to_disk')">
           <span class="as-menu-item-left">
             <span class="as-menu-check"><Check v-if="state.studioOptions.decompress_to_disk" :size="13" /></span>
             Decompress bundles to disk
@@ -449,6 +452,18 @@ function onQuit() {
     </button>
 
     <div class="as-menu-spacer" />
+
+    <a
+      v-if="isWeb"
+      href="https://github.com/StarHeartHunt/AssetStudioRust"
+      target="_blank"
+      rel="noopener noreferrer"
+      class="as-menu-btn"
+      style="text-decoration: none; font-size: 11px; opacity: 0.85"
+      title="Running 100% locally in WebAssembly · View source & desktop releases on GitHub"
+    >
+      WASM · GitHub
+    </a>
 
     <!-- COLOR THEME (right-aligned matching AssetStudioMod) -->
     <div class="as-menu-trigger">

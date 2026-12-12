@@ -205,8 +205,13 @@ export interface LogEntry {
   message: string
 }
 
+export type AssetStudioApi = Omit<import('../../electron/preload').AssetStudioApi, 'isWeb'> & {
+  isWeb?: boolean
+  registerDroppedTransfer?: (dataTransfer: DataTransfer) => Promise<string[]>
+}
+
 declare global {
   interface Window {
-    assetStudio: import('../../electron/preload').AssetStudioApi
+    assetStudio: AssetStudioApi
   }
 }

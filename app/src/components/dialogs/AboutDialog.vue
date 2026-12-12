@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { X } from 'lucide-vue-next'
 
-const { state, appVersion } = useAssetStudio()
+const { state, appVersion, isWeb } = useAssetStudio()
 </script>
 
 <template>
@@ -20,7 +20,12 @@ const { state, appVersion } = useAssetStudio()
             AssetStudioRust v{{ appVersion }}
           </div>
           <div style="color: var(--text-muted); margin-top: 2px">
-            High-performance Rust core + Electron + Nuxt 4 / Vue 3 reimplementation aligned with AssetStudio &amp; AssetStudioMod.
+            <template v-if="isWeb">
+              High-performance pure-Rust core compiled to WebAssembly + Nuxt 4 / Vue 3, running 100% locally in your browser.
+            </template>
+            <template v-else>
+              High-performance Rust core + Electron + Nuxt 4 / Vue 3 reimplementation aligned with AssetStudio &amp; AssetStudioMod.
+            </template>
           </div>
         </div>
 

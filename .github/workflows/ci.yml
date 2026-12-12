@@ -19,6 +19,8 @@ jobs:
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
 
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
@@ -26,8 +28,10 @@ jobs:
       - name: Run Rust workspace tests
         run: cargo test --workspace --locked
 
-      - name: Verify CLI & N-API build cleanly
-        run: cargo check --workspace --locked
+      - name: Verify CLI, N-API & WASM build cleanly
+        run: |
+          cargo check --workspace --locked
+          cargo check -p assetstudio-wasm --target wasm32-unknown-unknown --locked
 
   frontend-check:
     name: Frontend Lint, Typecheck & Build

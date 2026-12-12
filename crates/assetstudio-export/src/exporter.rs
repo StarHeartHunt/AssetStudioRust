@@ -1,16 +1,18 @@
 use crate::assembly::AssemblyLoader;
 use crate::audio::extract_audio_clip;
-use crate::fbx::{FbxSettings, export_fbx, export_glb};
+use crate::fbx::{FbxSettings, export_fbx_with_sink, export_glb_with_sink};
 use crate::live2d::{Live2DOptions, sanitize_filename};
 use crate::mesh_obj::export_mesh_obj;
 use crate::model::ModelConverter;
 use crate::shader::convert_shader;
+use crate::sink::{ExportSink, FsSink};
 use crate::sprite::{SpriteMaskMode, compute_sprite_hash, render_sprite};
 use crate::texture::{ImageFormat, decode_texture2d, encode_image};
 use assetstudio_core::class_id::ClassIDType;
 use assetstudio_core::classes::{ObjectKey, ParsedObject};
 use assetstudio_core::{AssetsManager, Result};
 use parking_lot::Mutex;
+#[cfg(not(target_arch = "wasm32"))]
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -129,7 +131,19 @@ pub fn export_assets(
     mode: ExportMode,
     options: &ExportOptions,
 ) -> Result<ExportSummary> {
-    std::fs::create_dir_all(output_dir)?;
+    export_assets_with_sink(manager, assembly_loader, items, output_dir, mode, options, &FsSink)
+}
+
+pub fn export_assets_with_sink(
+    manager: &AssetsManager,
+    assembly_loader: &AssemblyLoader,
+    items: &[ExportItemRef],
+    output_dir: &Path,
+    mode: ExportMode,
+    options: &ExportOptions,
+    sink: &dyn ExportSink,
+) -> Result<ExportSummary> {
+    sink.create_dir_all(output_dir)?;
 
     // Deduplicate Texture2DArray if its synthetic Texture2DArrayImage layers are already selected
     let array_layer_parents: HashSet<ObjectKey> = items
@@ -161,11 +175,20 @@ pub fn export_assets(
                 output_dir,
                 options,
                 &claimed_paths,
+                sink,
             ),
-            ExportMode::Raw => export_single_raw(manager, item, output_dir, options, &claimed_paths),
-            ExportMode::Dump => {
-                export_single_dump(manager, assembly_loader, item, output_dir, options, &claimed_paths)
+            ExportMode::Raw => {
+                export_single_raw(manager, item, output_dir, options, &claimed_paths, sink)
             }
+            ExportMode::Dump => export_single_dump(
+                manager,
+                assembly_loader,
+                item,
+                output_dir,
+                options,
+                &claimed_paths,
+                sink,
+            ),
             ExportMode::JsonDump => export_single_json_dump(
                 manager,
                 assembly_loader,
@@ -173,6 +196,7 @@ pub fn export_assets(
                 output_dir,
                 options,
                 &claimed_paths,
+                sink,
             ),
         };
         match res {
@@ -211,14 +235,23 @@ pub fn export_assets(
         };
 
     if !parallel_items.is_empty() {
-        let pool = rayon::ThreadPoolBuilder::new()
-            .num_threads(options.parallel_export_count.max(1))
-            .build();
-        if let Ok(pool) = pool {
-            pool.install(|| {
-                parallel_items.par_iter().for_each(|it| run_one(it));
-            });
-        } else {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let pool = rayon::ThreadPoolBuilder::new()
+                .num_threads(options.parallel_export_count.max(1))
+                .build();
+            if let Ok(pool) = pool {
+                pool.install(|| {
+                    parallel_items.par_iter().for_each(|it| run_one(it));
+                });
+            } else {
+                for it in parallel_items {
+                    run_one(it);
+                }
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
             for it in parallel_items {
                 run_one(it);
             }
@@ -287,6 +320,7 @@ fn resolve_export_dir(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn reserve_output_path(
     dir: &Path,
     base_name: &str,
@@ -295,8 +329,9 @@ fn reserve_output_path(
     options: &ExportOptions,
     image_hash: Option<u64>,
     claimed: &Mutex<HashSet<PathBuf>>,
+    sink: &dyn ExportSink,
 ) -> Result<Option<PathBuf>> {
-    std::fs::create_dir_all(dir)?;
+    sink.create_dir_all(dir)?;
     let clean_base = sanitize_filename(base_name);
     let formatted = match options.filename_format {
         FilenameFormat::AssetName => clean_base.clone(),
@@ -318,13 +353,14 @@ fn reserve_output_path(
         candidate = dir.join(format!("{formatted} #{counter}{ext}"));
         counter += 1;
     }
-    if candidate.exists() && !options.overwrite_existing_files {
+    if sink.exists(&candidate) && !options.overwrite_existing_files {
         return Ok(None);
     }
     guard.insert(candidate.clone());
     Ok(Some(candidate))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn export_single_convert(
     manager: &AssetsManager,
     assembly_loader: &AssemblyLoader,
@@ -332,6 +368,7 @@ fn export_single_convert(
     output_dir: &Path,
     options: &ExportOptions,
     claimed: &Mutex<HashSet<PathBuf>>,
+    sink: &dyn ExportSink,
 ) -> Result<bool> {
     let dir = resolve_export_dir(output_dir, item, options.asset_group_option);
     let Some(obj) = manager.objects.get(&item.key) else {
@@ -342,21 +379,23 @@ fn export_single_convert(
     if let Some(layer) = item.array_layer {
         if let ParsedObject::Texture2DArray(arr) = &obj.parsed {
             if let Some(slice_tex) = arr.slice_layer(layer) {
-                return export_texture2d_obj(&slice_tex, item, &dir, options, claimed);
+                return export_texture2d_obj(&slice_tex, item, &dir, options, claimed, sink);
             }
         }
         return Ok(false);
     }
 
     match &obj.parsed {
-        ParsedObject::Texture2D(tex) => export_texture2d_obj(tex, item, &dir, options, claimed),
+        ParsedObject::Texture2D(tex) => {
+            export_texture2d_obj(tex, item, &dir, options, claimed, sink)
+        }
         ParsedObject::Texture2DArray(arr) => {
             let mut exported_any = false;
             for layer in 0..arr.depth.max(0) as usize {
                 if let Some(slice_tex) = arr.slice_layer(layer) {
                     let mut layer_item = item.clone();
                     layer_item.name = slice_tex.name.clone();
-                    if export_texture2d_obj(&slice_tex, &layer_item, &dir, options, claimed)? {
+                    if export_texture2d_obj(&slice_tex, &layer_item, &dir, options, claimed, sink)? {
                         exported_any = true;
                     }
                 }
@@ -378,9 +417,9 @@ fn export_single_convert(
             let encoded = encode_image(&img, options.image_format)?;
             let ext = options.image_format.extension();
             if let Some(path) =
-                reserve_output_path(&dir, &item.name, ext, item, options, hash, claimed)?
+                reserve_output_path(&dir, &item.name, ext, item, options, hash, claimed, sink)?
             {
-                std::fs::write(path, encoded)?;
+                sink.write_file(&path, &encoded)?;
                 return Ok(true);
             }
             Ok(false)
@@ -395,8 +434,9 @@ fn export_single_convert(
                 options,
                 None,
                 claimed,
+                sink,
             )? {
-                std::fs::write(path, decoded.bytes)?;
+                sink.write_file(&path, &decoded.bytes)?;
                 return Ok(true);
             }
             Ok(false)
@@ -405,9 +445,9 @@ fn export_single_convert(
             let mut m = mesh.clone();
             let obj_text = export_mesh_obj(&mut m)?;
             if let Some(path) =
-                reserve_output_path(&dir, &item.name, ".obj", item, options, None, claimed)?
+                reserve_output_path(&dir, &item.name, ".obj", item, options, None, claimed, sink)?
             {
-                std::fs::write(path, obj_text)?;
+                sink.write_file(&path, obj_text.as_bytes())?;
                 return Ok(true);
             }
             Ok(false)
@@ -425,19 +465,26 @@ fn export_single_convert(
                 ".txt".to_string()
             };
             if let Some(path) =
-                reserve_output_path(&dir, &item.name, &ext, item, options, None, claimed)?
+                reserve_output_path(&dir, &item.name, &ext, item, options, None, claimed, sink)?
             {
-                std::fs::write(path, &ta.script)?;
+                sink.write_file(&path, &ta.script)?;
                 return Ok(true);
             }
             Ok(false)
         }
         ParsedObject::Shader(sh) => {
             let text = convert_shader(sh);
-            if let Some(path) =
-                reserve_output_path(&dir, &item.name, ".shader", item, options, None, claimed)?
-            {
-                std::fs::write(path, text)?;
+            if let Some(path) = reserve_output_path(
+                &dir,
+                &item.name,
+                ".shader",
+                item,
+                options,
+                None,
+                claimed,
+                sink,
+            )? {
+                sink.write_file(&path, text.as_bytes())?;
                 return Ok(true);
             }
             Ok(false)
@@ -452,9 +499,9 @@ fn export_single_convert(
                 ".ttf"
             };
             if let Some(path) =
-                reserve_output_path(&dir, &item.name, ext, item, options, None, claimed)?
+                reserve_output_path(&dir, &item.name, ext, item, options, None, claimed, sink)?
             {
-                std::fs::write(path, &f.font_data)?;
+                sink.write_file(&path, &f.font_data)?;
                 return Ok(true);
             }
             Ok(false)
@@ -464,9 +511,9 @@ fn export_single_convert(
                 return Ok(false);
             }
             if let Some(path) =
-                reserve_output_path(&dir, &item.name, ".ogv", item, options, None, claimed)?
+                reserve_output_path(&dir, &item.name, ".ogv", item, options, None, claimed, sink)?
             {
-                std::fs::write(path, &mt.movie_data)?;
+                sink.write_file(&path, &mt.movie_data)?;
                 return Ok(true);
             }
             Ok(false)
@@ -482,9 +529,9 @@ fn export_single_convert(
                 .map(|e| format!(".{e}"))
                 .unwrap_or_else(|| ".mp4".to_string());
             if let Some(path) =
-                reserve_output_path(&dir, &item.name, &ext, item, options, None, claimed)?
+                reserve_output_path(&dir, &item.name, &ext, item, options, None, claimed, sink)?
             {
-                std::fs::write(path, data)?;
+                sink.write_file(&path, &data)?;
                 return Ok(true);
             }
             Ok(false)
@@ -504,9 +551,9 @@ fn export_single_convert(
             };
             let pretty = serde_json::to_string_pretty(&val)?;
             if let Some(path) =
-                reserve_output_path(&dir, &item.name, ".json", item, options, None, claimed)?
+                reserve_output_path(&dir, &item.name, ".json", item, options, None, claimed, sink)?
             {
-                std::fs::write(path, pretty)?;
+                sink.write_file(&path, pretty.as_bytes())?;
                 return Ok(true);
             }
             Ok(false)
@@ -519,16 +566,16 @@ fn export_single_convert(
                 None,
             )?;
             let sub_dir = dir.join(sanitize_filename(&item.name));
-            std::fs::create_dir_all(&sub_dir)?;
+            sink.create_dir_all(&sub_dir)?;
             let fbx_path = sub_dir.join(format!("{}.fbx", sanitize_filename(&item.name)));
-            export_fbx(&model, &fbx_path, &options.fbx_settings)?;
+            export_fbx_with_sink(&model, &fbx_path, &options.fbx_settings, sink)?;
             if options.fbx_settings.dump_materials {
-                dump_model_materials(manager, &model, &sub_dir)?;
+                dump_model_materials_with_sink(manager, &model, &sub_dir, sink)?;
             }
             Ok(true)
         }
         ParsedObject::AnimationClip(_) => Ok(false),
-        _ => export_single_raw(manager, item, output_dir, options, claimed),
+        _ => export_single_raw(manager, item, output_dir, options, claimed, sink),
     }
 }
 
@@ -538,13 +585,14 @@ fn export_texture2d_obj(
     dir: &Path,
     options: &ExportOptions,
     claimed: &Mutex<HashSet<PathBuf>>,
+    sink: &dyn ExportSink,
 ) -> Result<bool> {
     if !options.convert_texture {
         let raw = tex.image_data.get_data()?;
         if let Some(path) =
-            reserve_output_path(dir, &item.name, ".tex", item, options, None, claimed)?
+            reserve_output_path(dir, &item.name, ".tex", item, options, None, claimed, sink)?
         {
-            std::fs::write(path, raw)?;
+            sink.write_file(&path, &raw)?;
             return Ok(true);
         }
         return Ok(false);
@@ -566,8 +614,10 @@ fn export_texture2d_obj(
         (encode_image(&img, options.image_format)?, options.image_format.extension())
     };
 
-    if let Some(path) = reserve_output_path(dir, &item.name, ext, item, options, hash, claimed)? {
-        std::fs::write(path, bytes)?;
+    if let Some(path) =
+        reserve_output_path(dir, &item.name, ext, item, options, hash, claimed, sink)?
+    {
+        sink.write_file(&path, &bytes)?;
         return Ok(true);
     }
     Ok(false)
@@ -579,13 +629,15 @@ fn export_single_raw(
     output_dir: &Path,
     options: &ExportOptions,
     claimed: &Mutex<HashSet<PathBuf>>,
+    sink: &dyn ExportSink,
 ) -> Result<bool> {
     let dir = resolve_export_dir(output_dir, item, options.asset_group_option);
     let Some(mut reader) = manager.make_object_reader(item.key) else {
         return Ok(false);
     };
     let raw = reader.read_raw_object_bytes()?;
-    let Some(path) = reserve_output_path(&dir, &item.name, ".dat", item, options, None, claimed)?
+    let Some(path) =
+        reserve_output_path(&dir, &item.name, ".dat", item, options, None, claimed, sink)?
     else {
         return Ok(false);
     };
@@ -603,14 +655,14 @@ fn export_single_raw(
                             "{}_extracted.dat",
                             path.file_stem().unwrap_or_default().to_string_lossy()
                         ));
-                        std::fs::write(ext_path, extracted)?;
+                        sink.write_file(&ext_path, &extracted)?;
                     }
                 }
             }
         }
     }
 
-    std::fs::write(&path, raw)?;
+    sink.write_file(&path, &raw)?;
 
     // Companion streamed resource data (`_data.dat`)
     if let Some(obj) = manager.objects.get(&item.key) {
@@ -625,13 +677,14 @@ fn export_single_raw(
                 "{}_data.dat",
                 path.file_stem().unwrap_or_default().to_string_lossy()
             ));
-            std::fs::write(data_path, bytes)?;
+            sink.write_file(&data_path, &bytes)?;
         }
     }
 
     Ok(true)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn export_single_dump(
     manager: &AssetsManager,
     assembly_loader: &AssemblyLoader,
@@ -639,6 +692,7 @@ fn export_single_dump(
     output_dir: &Path,
     options: &ExportOptions,
     claimed: &Mutex<HashSet<PathBuf>>,
+    sink: &dyn ExportSink,
 ) -> Result<bool> {
     let dir = resolve_export_dir(output_dir, item, options.asset_group_option);
     let gen_tt = resolve_monobehaviour_typetree(manager, assembly_loader, item.key);
@@ -653,14 +707,15 @@ fn export_single_dump(
         return Ok(false);
     };
     if let Some(path) =
-        reserve_output_path(&dir, &item.name, ".txt", item, options, None, claimed)?
+        reserve_output_path(&dir, &item.name, ".txt", item, options, None, claimed, sink)?
     {
-        std::fs::write(path, text)?;
+        sink.write_file(&path, text.as_bytes())?;
         return Ok(true);
     }
     Ok(false)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn export_single_json_dump(
     manager: &AssetsManager,
     assembly_loader: &AssemblyLoader,
@@ -668,6 +723,7 @@ fn export_single_json_dump(
     output_dir: &Path,
     options: &ExportOptions,
     claimed: &Mutex<HashSet<PathBuf>>,
+    sink: &dyn ExportSink,
 ) -> Result<bool> {
     let dir = resolve_export_dir(output_dir, item, options.asset_group_option);
     let gen_tt = resolve_monobehaviour_typetree(manager, assembly_loader, item.key);
@@ -676,9 +732,9 @@ fn export_single_json_dump(
     };
     let text = serde_json::to_string_pretty(&val)?;
     if let Some(path) =
-        reserve_output_path(&dir, &item.name, ".json", item, options, None, claimed)?
+        reserve_output_path(&dir, &item.name, ".json", item, options, None, claimed, sink)?
     {
-        std::fs::write(path, text)?;
+        sink.write_file(&path, text.as_bytes())?;
         return Ok(true);
     }
     Ok(false)
@@ -707,31 +763,37 @@ pub fn dump_model_materials(
     model: &crate::model::ImportedModel,
     fbx_dir: &Path,
 ) -> Result<()> {
+    dump_model_materials_with_sink(manager, model, fbx_dir, &FsSink)
+}
+
+pub fn dump_model_materials_with_sink(
+    manager: &AssetsManager,
+    model: &crate::model::ImportedModel,
+    fbx_dir: &Path,
+    sink: &dyn ExportSink,
+) -> Result<()> {
     if model.materials.is_empty() {
         return Ok(());
     }
     let mat_dir = fbx_dir.join("Materials");
-    std::fs::create_dir_all(&mat_dir)?;
+    sink.create_dir_all(&mat_dir)?;
     for mat in &model.materials {
         if let Some(val) = manager.dump_object_json(mat.object_key, None) {
             let p = mat_dir.join(format!("{}.json", sanitize_filename(&mat.name)));
-            std::fs::write(p, serde_json::to_string_pretty(&val)?)?;
+            sink.write_file(&p, serde_json::to_string_pretty(&val)?.as_bytes())?;
         }
     }
     Ok(())
 }
 
-/// Exports `assets.xml` matching AssetStudio / AssetStudioMod's exact XML schema.
-pub fn export_assets_xml(items: &[ExportItemRef], xml_path: &Path) -> Result<()> {
-    if let Some(parent) = xml_path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
+/// Builds `assets.xml` string matching AssetStudio / AssetStudioMod's exact XML schema.
+pub fn build_assets_xml(items: &[ExportItemRef], filename_label: &str) -> String {
     let now = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%S");
     let mut xml = String::with_capacity(items.len() * 200);
     xml.push_str("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
     xml.push_str(&format!(
         "<Assets filename=\"{}\" createdAt=\"{now}\">\n",
-        xml_escape(&xml_path.to_string_lossy())
+        xml_escape(filename_label)
     ));
     for it in items {
         xml.push_str("  <Asset>\n");
@@ -758,7 +820,16 @@ pub fn export_assets_xml(items: &[ExportItemRef], xml_path: &Path) -> Result<()>
         xml.push_str("  </Asset>\n");
     }
     xml.push_str("</Assets>\n");
-    std::fs::write(xml_path, xml)?;
+    xml
+}
+
+/// Exports `assets.xml` matching AssetStudio / AssetStudioMod's exact XML schema.
+pub fn export_assets_xml(items: &[ExportItemRef], xml_path: &Path) -> Result<()> {
+    if let Some(parent) = xml_path.parent() {
+        FsSink.create_dir_all(parent)?;
+    }
+    let xml = build_assets_xml(items, &xml_path.to_string_lossy());
+    FsSink.write_file(xml_path, xml.as_bytes())?;
     Ok(())
 }
 
@@ -770,7 +841,27 @@ pub fn export_game_objects_split(
     explicit_clips: Option<&[ObjectKey]>,
     as_glb: bool,
 ) -> Result<ExportSummary> {
-    std::fs::create_dir_all(output_dir)?;
+    export_game_objects_split_with_sink(
+        manager,
+        go_keys,
+        output_dir,
+        options,
+        explicit_clips,
+        as_glb,
+        &FsSink,
+    )
+}
+
+pub fn export_game_objects_split_with_sink(
+    manager: &AssetsManager,
+    go_keys: &[ObjectKey],
+    output_dir: &Path,
+    options: &ExportOptions,
+    explicit_clips: Option<&[ObjectKey]>,
+    as_glb: bool,
+    sink: &dyn ExportSink,
+) -> Result<ExportSummary> {
+    sink.create_dir_all(output_dir)?;
     let mut summary = ExportSummary::default();
     let mut used_dirs: HashMap<String, usize> = HashMap::new();
 
@@ -800,14 +891,14 @@ pub fn export_game_objects_split(
                 let ext = if as_glb { "glb" } else { "fbx" };
                 let out_file = sub_dir.join(format!("{clean}.{ext}"));
                 let res = if as_glb {
-                    export_glb(&model, &out_file)
+                    export_glb_with_sink(&model, &out_file, sink)
                 } else {
-                    export_fbx(&model, &out_file, &options.fbx_settings)
+                    export_fbx_with_sink(&model, &out_file, &options.fbx_settings, sink)
                 };
                 match res {
                     Ok(()) => {
                         if !as_glb && options.fbx_settings.dump_materials {
-                            let _ = dump_model_materials(manager, &model, &sub_dir);
+                            let _ = dump_model_materials_with_sink(manager, &model, &sub_dir, sink);
                         }
                         summary.exported += 1;
                     }
@@ -834,6 +925,26 @@ pub fn export_game_objects_merge(
     explicit_clips: Option<&[ObjectKey]>,
     as_glb: bool,
 ) -> Result<()> {
+    export_game_objects_merge_with_sink(
+        manager,
+        go_keys,
+        output_file,
+        options,
+        explicit_clips,
+        as_glb,
+        &FsSink,
+    )
+}
+
+pub fn export_game_objects_merge_with_sink(
+    manager: &AssetsManager,
+    go_keys: &[ObjectKey],
+    output_file: &Path,
+    options: &ExportOptions,
+    explicit_clips: Option<&[ObjectKey]>,
+    as_glb: bool,
+    sink: &dyn ExportSink,
+) -> Result<()> {
     let root_name = output_file
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
@@ -846,12 +957,12 @@ pub fn export_game_objects_merge(
         explicit_clips,
     )?;
     if as_glb {
-        export_glb(&model, output_file)?;
+        export_glb_with_sink(&model, output_file, sink)?;
     } else {
-        export_fbx(&model, output_file, &options.fbx_settings)?;
+        export_fbx_with_sink(&model, output_file, &options.fbx_settings, sink)?;
         if options.fbx_settings.dump_materials {
             if let Some(dir) = output_file.parent() {
-                dump_model_materials(manager, &model, dir)?;
+                dump_model_materials_with_sink(manager, &model, dir, sink)?;
             }
         }
     }

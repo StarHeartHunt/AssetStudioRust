@@ -3,7 +3,7 @@ import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { ZoomIn, ZoomOut, Maximize, Copy, FolderOpen, FileUp, Sparkles } from 'lucide-vue-next'
 import type { SpriteMaskMode } from '~/types/assetstudio'
 
-const { state, loadPreview, loadPaths, jumpToAssets, runExportLive2D } = useAssetStudio()
+const { state, isWeb, loadPreview, loadPaths, jumpToAssets, runExportLive2D } = useAssetStudio()
 
 // Texture / Sprite pan & zoom state
 const zoom = ref(1)
@@ -246,7 +246,12 @@ const channelNames = ['R', 'G', 'B', 'A'] as const
         </button>
       </div>
       <div style="font-size: 11.5px; opacity: 0.8">
-        Supports Unity 1.2 – 7000.0 &amp; Tuanjie 1.0 – 1.10 · Rust Core + Electron + Nuxt 4
+        <template v-if="isWeb">
+          Supports Unity 1.2 – 7000.0 &amp; Tuanjie 1.0 – 1.10 · Rust Core (WebAssembly) + Nuxt 4 · 100% client-side
+        </template>
+        <template v-else>
+          Supports Unity 1.2 – 7000.0 &amp; Tuanjie 1.0 – 1.10 · Rust Core + Electron + Nuxt 4
+        </template>
       </div>
     </div>
 

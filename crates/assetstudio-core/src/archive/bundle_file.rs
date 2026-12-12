@@ -6,8 +6,10 @@ use crate::io::{
 use crate::logger::Logger;
 use crate::options::AssetsManagerOptions;
 use crate::unity_version::UnityVersion;
+#[cfg(not(target_arch = "wasm32"))]
 use std::io::Write;
 use std::path::Path;
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::Arc;
 
 pub mod archive_flags {
@@ -314,6 +316,7 @@ impl BundleFile {
 
         // Keep node slices inside the current bundle, including on the zero-copy path.
         let total_uncompressed: u64 = blocks_info.iter().map(|b| b.uncompressed_size as u64).sum();
+        #[cfg(not(target_arch = "wasm32"))]
         let use_disk = options.decompress_to_disk || total_uncompressed >= (i32::MAX as u64);
 
         let uncompressed = blocks_info.iter().all(|b| {
@@ -322,15 +325,30 @@ impl BundleFile {
         });
         let blocks_source = if uncompressed {
             data.source().slice(data.position(), total_uncompressed)?
-        } else if use_disk {
-            Self::decompress_blocks_to_disk(&mut data, header, blocks_info, options)?
         } else {
+            #[cfg(not(target_arch = "wasm32"))]
+            if use_disk {
+                Self::decompress_blocks_to_disk(&mut data, header, blocks_info, options)?
+            } else {
+                Self::decompress_blocks_to_memory(
+                    &mut data,
+                    header,
+                    blocks_info,
+                    options,
+                    total_uncompressed as usize,
+                )?
+            }
+            #[cfg(target_arch = "wasm32")]
             Self::decompress_blocks_to_memory(
                 &mut data,
                 header,
                 blocks_info,
                 options,
-                total_uncompressed as usize,
+                usize::try_from(total_uncompressed).map_err(|_| {
+                    AssetStudioError::InvalidData(
+                        "bundle uncompressed size exceeds WebAssembly address space".into(),
+                    )
+                })?,
             )?
         };
 
@@ -558,6 +576,7 @@ impl BundleFile {
         Ok(ByteSource::from_vec(buf))
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn decompress_blocks_to_disk(
         reader: &mut EndianReader,
         header: &BundleHeader,

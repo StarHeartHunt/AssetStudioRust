@@ -1,6 +1,7 @@
 use crate::model::{
     ImportedAnimation, ImportedFrame, ImportedMaterial, ImportedMesh, ImportedModel,
 };
+use crate::sink::{ExportSink, FsSink};
 use assetstudio_core::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -62,13 +63,22 @@ pub fn export_fbx(
     output_path: &Path,
     settings: &FbxSettings,
 ) -> Result<()> {
+    export_fbx_with_sink(model, output_path, settings, &FsSink)
+}
+
+pub fn export_fbx_with_sink(
+    model: &ImportedModel,
+    output_path: &Path,
+    settings: &FbxSettings,
+    sink: &dyn ExportSink,
+) -> Result<()> {
     if let Some(parent) = output_path.parent() {
-        std::fs::create_dir_all(parent)?;
+        sink.create_dir_all(parent)?;
         // Write textures beside the .fbx file (exact AssetStudio behavior)
         for tex in &model.textures {
             let tex_path = parent.join(&tex.name);
-            if !tex_path.exists() {
-                let _ = std::fs::write(tex_path, &tex.data);
+            if !sink.exists(&tex_path) {
+                let _ = sink.write_file(&tex_path, &tex.data);
             }
         }
     }
@@ -79,14 +89,22 @@ pub fn export_fbx(
     } else {
         serialize_fbx_binary(&doc)
     };
-    std::fs::write(output_path, bytes)?;
+    sink.write_file(output_path, &bytes)?;
     Ok(())
 }
 
 /// Bonus modern glTF 2.0 Binary (`.glb`) exporter for direct web/Blender/Three.js workflows.
 pub fn export_glb(model: &ImportedModel, output_path: &Path) -> Result<()> {
+    export_glb_with_sink(model, output_path, &FsSink)
+}
+
+pub fn export_glb_with_sink(
+    model: &ImportedModel,
+    output_path: &Path,
+    sink: &dyn ExportSink,
+) -> Result<()> {
     if let Some(parent) = output_path.parent() {
-        std::fs::create_dir_all(parent)?;
+        sink.create_dir_all(parent)?;
     }
     let mut bin = Vec::<u8>::new();
     let mut buffer_views = Vec::<serde_json::Value>::new();
@@ -244,7 +262,7 @@ pub fn export_glb(model: &ImportedModel, output_path: &Path) -> Result<()> {
     glb.extend_from_slice(&(bin.len() as u32).to_le_bytes());
     glb.extend_from_slice(b"BIN\0");
     glb.extend_from_slice(&bin);
-    std::fs::write(output_path, glb)?;
+    sink.write_file(output_path, &glb)?;
     Ok(())
 }
 

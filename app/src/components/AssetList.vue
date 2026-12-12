@@ -5,6 +5,7 @@ import type { AssetItemDto, FilterMode, SortColumn } from '~/types/assetstudio'
 
 const {
   state,
+  isWeb,
   applyFilterAndSort,
   sortByColumn,
   selectAssets,
@@ -360,7 +361,7 @@ function sortIndicator(col: SortColumn): string {
           Go to scene hierarchy
         </button>
         <button
-          v-if="singleSelected.original_path"
+          v-if="!isWeb && singleSelected.original_path"
           class="as-menu-item"
           @click="showOriginalFile(singleSelected.original_path!)"
         >

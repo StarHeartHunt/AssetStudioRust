@@ -52,6 +52,11 @@ impl GameSpecificOptions {
     /// Loads AssetStudioMod `.asmo` game options file (16B BE header + CRC32 + Base64 UTF-8 JSON).
     pub fn load_asmo(path: impl AsRef<Path>) -> Result<Self> {
         let raw = std::fs::read(path.as_ref())?;
+        Self::load_asmo_bytes(&raw)
+    }
+
+    /// Loads AssetStudioMod `.asmo` game options directly from raw bytes (works in WASM/in-memory).
+    pub fn load_asmo_bytes(raw: &[u8]) -> Result<Self> {
         if raw.len() < 16 || &raw[0..4] != Self::ASMO_MAGIC {
             return Err(AssetStudioError::InvalidData(
                 "invalid .asmo file signature".into(),
@@ -140,7 +145,7 @@ impl GameSpecificOptions {
         Ok(opts)
     }
 
-    pub fn save_asmo(&self, path: impl AsRef<Path>) -> Result<()> {
+    pub fn to_asmo_bytes(&self) -> Result<Vec<u8>> {
         let json_bytes = serde_json::to_vec(self)?;
         let crc = crc32fast::hash(&json_bytes);
         let b64 = base64::engine::general_purpose::STANDARD.encode(&json_bytes);
@@ -152,6 +157,11 @@ impl GameSpecificOptions {
         out.extend_from_slice(&crc.to_be_bytes());
         out.extend_from_slice(&(b64_bytes.len() as i32).to_be_bytes());
         out.extend_from_slice(b64_bytes);
+        Ok(out)
+    }
+
+    pub fn save_asmo(&self, path: impl AsRef<Path>) -> Result<()> {
+        let out = self.to_asmo_bytes()?;
         std::fs::write(path, out)?;
         Ok(())
     }

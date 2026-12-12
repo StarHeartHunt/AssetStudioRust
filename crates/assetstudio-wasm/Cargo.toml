@@ -1,0 +1,18 @@
+[package]
+name = "assetstudio-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+assetstudio-core = { path = "../assetstudio-core" }
+assetstudio-export = { path = "../assetstudio-export" }
+wasm-bindgen.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom.workspace = true

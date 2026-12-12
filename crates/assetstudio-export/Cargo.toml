@@ -11,7 +11,6 @@ serde.workspace = true
 serde_json.workspace = true
 indexmap.workspace = true
 parking_lot.workspace = true
-rayon.workspace = true
 regex.workspace = true
 base64.workspace = true
 crc32fast.workspace = true
@@ -19,12 +18,20 @@ xxhash-rust.workspace = true
 half.workspace = true
 chrono.workspace = true
 lz4_flex.workspace = true
+zip.workspace = true
 texture2ddecoder.workspace = true
 image.workspace = true
-fsbex.workspace = true
 symphonia.workspace = true
 unity-typetree-gen.workspace = true
 naga.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rayon.workspace = true
+fsbex.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+chrono = { workspace = true, features = ["wasmbind"] }
+getrandom.workspace = true
 
 [dev-dependencies]
 flate2.workspace = true

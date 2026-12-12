@@ -3,7 +3,7 @@ import { ref, onMounted } from 'vue'
 import { X } from 'lucide-vue-next'
 import type { ExportOptions } from '~/types/assetstudio'
 
-const { state, saveExportOptions } = useAssetStudio()
+const { state, isWeb, saveExportOptions } = useAssetStudio()
 
 const activeTab = ref<'general' | 'images' | 'fbx' | 'live2d'>('general')
 const draft = ref<ExportOptions | null>(null)
@@ -112,7 +112,7 @@ const fbxVersions = [
             <div class="as-row">
               <label><input v-model="draft.overwrite_existing_files" type="checkbox"> Overwrite existing files</label>
             </div>
-            <div class="as-row">
+            <div v-if="!isWeb" class="as-row">
               <label><input v-model="draft.open_after_export" type="checkbox"> Open output folder after export</label>
             </div>
             <div class="as-row">
@@ -121,7 +121,7 @@ const fbxVersions = [
             <div class="as-row">
               <label><input v-model="draft.raw_byte_array_from_mono" type="checkbox"> Extract raw byte arrays from MonoBehaviour</label>
             </div>
-            <div class="as-row">
+            <div v-if="!isWeb" class="as-row">
               <label><input v-model="draft.parallel_export" type="checkbox"> Enable parallel export (Rayon workers):</label>
               <input
                 v-model.number="draft.parallel_export_count"

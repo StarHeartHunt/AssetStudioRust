@@ -7,6 +7,7 @@ pub mod mesh_obj;
 pub mod model;
 pub mod session;
 pub mod shader;
+pub mod sink;
 pub mod smolv;
 pub mod sprite;
 pub mod texture;
@@ -20,5 +21,6 @@ pub use session::{
     AssetItemDto, AssetListQuery, ClassStructureDto, FilterMode, PreviewPayload, SceneTreeNodeDto,
     SessionOverview, SortColumn, StudioSession, alphanum_cmp,
 };
+pub use sink::{ExportSink, FsSink, MemorySink, pack_files_to_zip};
 pub use sprite::SpriteMaskMode;
 pub use texture::ImageFormat;

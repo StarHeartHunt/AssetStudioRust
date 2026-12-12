@@ -1,10 +1,11 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 
 const api = {
+  isWeb: false,
   getPathForFile: (file: File): string => webUtils.getPathForFile(file),
   openFiles: (opts?: { title?: string, filters?: Array<{ name: string, extensions: string[] }>, multi?: boolean }) =>
     ipcRenderer.invoke('dialog:openFiles', opts) as Promise<string[]>,
-  openFolder: (title?: string) => ipcRenderer.invoke('dialog:openFolder', title) as Promise<string | null>,
+  openFolder: (title?: string, _mode?: 'open' | 'export') => ipcRenderer.invoke('dialog:openFolder', title) as Promise<string | null>,
   saveFile: (opts: { title?: string, defaultPath?: string, filters?: Array<{ name: string, extensions: string[] }> }) =>
     ipcRenderer.invoke('dialog:saveFile', opts) as Promise<string | null>,
   openPath: (targetPath: string) => ipcRenderer.invoke('shell:openPath', targetPath) as Promise<void>,

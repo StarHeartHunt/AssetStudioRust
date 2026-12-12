@@ -1,13 +1,18 @@
 use crate::assembly::AssemblyLoader;
 use crate::audio::{AudioInfo, extract_audio_clip, probe_audio_clip};
 use crate::exporter::{
-    ExportItemRef, ExportMode, ExportOptions, ExportSummary, export_assets, export_assets_xml,
-    export_game_objects_merge, export_game_objects_split, resolve_monobehaviour_typetree,
+    ExportItemRef, ExportMode, ExportOptions, ExportSummary, build_assets_xml, export_assets,
+    export_assets_with_sink, export_assets_xml, export_game_objects_merge,
+    export_game_objects_merge_with_sink, export_game_objects_split,
+    export_game_objects_split_with_sink, resolve_monobehaviour_typetree,
 };
-use crate::live2d::{CubismMocInfo, export_live2d_model, try_parse_cubism_moc};
+use crate::live2d::{
+    CubismMocInfo, export_live2d_model, export_live2d_model_with_sink, try_parse_cubism_moc,
+};
 use crate::mesh_obj::{MeshPreviewData, build_mesh_preview};
 use crate::model::ModelConverter;
 use crate::shader::{SpirvDecompileTarget, convert_shader_with_target};
+use crate::sink::{ExportSink, FsSink, MemorySink};
 use crate::sprite::{
     SpriteMaskMode, add_preview_border, get_sprite_info, render_sprite,
 };
@@ -321,6 +326,16 @@ impl StudioSession {
     pub fn load_from_memory(&mut self, name: String, data: Vec<u8>) -> Result<SessionOverview> {
         self.clear();
         self.manager.load_from_memory(name, data)?;
+        self.build_asset_data();
+        Ok(self.overview.clone())
+    }
+
+    pub fn load_from_memory_files(
+        &mut self,
+        files: Vec<(String, Vec<u8>)>,
+    ) -> Result<SessionOverview> {
+        self.clear();
+        self.manager.load_from_memory_files(files)?;
         self.build_asset_data();
         Ok(self.overview.clone())
     }
@@ -1179,6 +1194,28 @@ impl StudioSession {
         )
     }
 
+    pub fn export_by_ids_to_memory(
+        &self,
+        ids: &[usize],
+        mode: ExportMode,
+    ) -> Result<(ExportSummary, BTreeMap<String, Vec<u8>>)> {
+        let items: Vec<ExportItemRef> = ids
+            .iter()
+            .filter_map(|&id| self.export_refs.get(id).cloned())
+            .collect();
+        let sink = MemorySink::new();
+        let summary = export_assets_with_sink(
+            &self.manager,
+            &self.assembly_loader,
+            &items,
+            Path::new(""),
+            mode,
+            &self.export_options,
+            &sink,
+        )?;
+        Ok((summary, sink.into_files()))
+    }
+
     pub fn export_xml_by_ids(&self, ids: &[usize], xml_path: &Path) -> Result<()> {
         let items: Vec<ExportItemRef> = ids
             .iter()
@@ -1187,12 +1224,54 @@ impl StudioSession {
         export_assets_xml(&items, xml_path)
     }
 
+    pub fn export_xml_by_ids_to_string(&self, ids: &[usize], filename: &str) -> String {
+        let items: Vec<ExportItemRef> = ids
+            .iter()
+            .filter_map(|&id| self.export_refs.get(id).cloned())
+            .collect();
+        build_assets_xml(&items, filename)
+    }
+
     pub fn export_animator_with_clips(
         &self,
         animator_asset_id: usize,
         clip_asset_ids: &[usize],
         output_dir: &Path,
         as_glb: bool,
+    ) -> Result<PathBuf> {
+        self.export_animator_with_clips_sink(
+            animator_asset_id,
+            clip_asset_ids,
+            output_dir,
+            as_glb,
+            &FsSink,
+        )
+    }
+
+    pub fn export_animator_with_clips_to_memory(
+        &self,
+        animator_asset_id: usize,
+        clip_asset_ids: &[usize],
+        as_glb: bool,
+    ) -> Result<(String, BTreeMap<String, Vec<u8>>)> {
+        let sink = MemorySink::new();
+        let out_file = self.export_animator_with_clips_sink(
+            animator_asset_id,
+            clip_asset_ids,
+            Path::new(""),
+            as_glb,
+            &sink,
+        )?;
+        Ok((out_file.to_string_lossy().into_owned(), sink.into_files()))
+    }
+
+    fn export_animator_with_clips_sink(
+        &self,
+        animator_asset_id: usize,
+        clip_asset_ids: &[usize],
+        output_dir: &Path,
+        as_glb: bool,
+        sink: &dyn ExportSink,
     ) -> Result<PathBuf> {
         let anim_item = self
             .export_refs
@@ -1215,15 +1294,20 @@ impl StudioSession {
         )?;
         let clean = crate::live2d::sanitize_filename(&anim_item.name);
         let sub_dir = output_dir.join("Animator").join(&clean);
-        std::fs::create_dir_all(&sub_dir)?;
+        sink.create_dir_all(&sub_dir)?;
         let ext = if as_glb { "glb" } else { "fbx" };
         let out_file = sub_dir.join(format!("{clean}.{ext}"));
         if as_glb {
-            crate::fbx::export_glb(&model, &out_file)?;
+            crate::fbx::export_glb_with_sink(&model, &out_file, sink)?;
         } else {
-            crate::fbx::export_fbx(&model, &out_file, &self.export_options.fbx_settings)?;
+            crate::fbx::export_fbx_with_sink(
+                &model,
+                &out_file,
+                &self.export_options.fbx_settings,
+                sink,
+            )?;
             if self.export_options.fbx_settings.dump_materials {
-                crate::exporter::dump_model_materials(&self.manager, &model, &sub_dir)?;
+                crate::exporter::dump_model_materials_with_sink(&self.manager, &model, &sub_dir, sink)?;
             }
         }
         Ok(out_file)
@@ -1256,6 +1340,35 @@ impl StudioSession {
         )
     }
 
+    pub fn export_scene_objects_split_to_memory(
+        &self,
+        node_ids: &[usize],
+        clip_asset_ids: &[usize],
+        as_glb: bool,
+    ) -> Result<(ExportSummary, BTreeMap<String, Vec<u8>>)> {
+        let go_keys = self.resolve_highest_checked_go_keys(node_ids);
+        let clip_keys: Vec<ObjectKey> = clip_asset_ids
+            .iter()
+            .filter_map(|&id| self.export_refs.get(id).map(|r| r.key))
+            .collect();
+        let explicit = if clip_keys.is_empty() {
+            None
+        } else {
+            Some(clip_keys.as_slice())
+        };
+        let sink = MemorySink::new();
+        let summary = export_game_objects_split_with_sink(
+            &self.manager,
+            &go_keys,
+            Path::new(""),
+            &self.export_options,
+            explicit,
+            as_glb,
+            &sink,
+        )?;
+        Ok((summary, sink.into_files()))
+    }
+
     pub fn export_scene_objects_merge(
         &self,
         node_ids: &[usize],
@@ -1283,11 +1396,71 @@ impl StudioSession {
         )
     }
 
+    pub fn export_scene_objects_merge_to_memory(
+        &self,
+        node_ids: &[usize],
+        clip_asset_ids: &[usize],
+        output_filename: &str,
+        as_glb: bool,
+    ) -> Result<BTreeMap<String, Vec<u8>>> {
+        let go_keys = self.resolve_highest_checked_go_keys(node_ids);
+        let clip_keys: Vec<ObjectKey> = clip_asset_ids
+            .iter()
+            .filter_map(|&id| self.export_refs.get(id).map(|r| r.key))
+            .collect();
+        let explicit = if clip_keys.is_empty() {
+            None
+        } else {
+            Some(clip_keys.as_slice())
+        };
+        let sink = MemorySink::new();
+        export_game_objects_merge_with_sink(
+            &self.manager,
+            &go_keys,
+            Path::new(output_filename),
+            &self.export_options,
+            explicit,
+            as_glb,
+            &sink,
+        )?;
+        Ok(sink.into_files())
+    }
+
     pub fn export_all_scene_objects_split(
         &self,
         output_dir: &Path,
         as_glb: bool,
     ) -> Result<ExportSummary> {
+        let top_gos = self.collect_top_mesh_go_keys();
+        export_game_objects_split(
+            &self.manager,
+            &top_gos,
+            output_dir,
+            &self.export_options,
+            None,
+            as_glb,
+        )
+    }
+
+    pub fn export_all_scene_objects_split_to_memory(
+        &self,
+        as_glb: bool,
+    ) -> Result<(ExportSummary, BTreeMap<String, Vec<u8>>)> {
+        let top_gos = self.collect_top_mesh_go_keys();
+        let sink = MemorySink::new();
+        let summary = export_game_objects_split_with_sink(
+            &self.manager,
+            &top_gos,
+            Path::new(""),
+            &self.export_options,
+            None,
+            as_glb,
+            &sink,
+        )?;
+        Ok((summary, sink.into_files()))
+    }
+
+    fn collect_top_mesh_go_keys(&self) -> Vec<ObjectKey> {
         let mut top_gos = Vec::new();
         for &root_id in &self.scene_roots {
             for &ch_id in &self.scene_nodes[root_id].children {
@@ -1302,14 +1475,7 @@ impl StudioSession {
                 }
             }
         }
-        export_game_objects_split(
-            &self.manager,
-            &top_gos,
-            output_dir,
-            &self.export_options,
-            None,
-            as_glb,
-        )
+        top_gos
     }
 
     pub fn export_live2d(
@@ -1353,17 +1519,73 @@ impl StudioSession {
         Ok(summary)
     }
 
+    pub fn export_live2d_to_memory(
+        &self,
+        moc_asset_ids: Option<&[usize]>,
+        clip_asset_ids: Option<&[usize]>,
+    ) -> Result<(ExportSummary, BTreeMap<String, Vec<u8>>)> {
+        let target_mocs: Vec<ObjectKey> = match moc_asset_ids {
+            Some(ids) => ids
+                .iter()
+                .filter_map(|&id| self.export_refs.get(id).map(|r| r.key))
+                .filter(|k| self.live2d_models.contains_key(k))
+                .collect(),
+            None => self.live2d_models.keys().copied().collect(),
+        };
+        let clips: Option<Vec<ObjectKey>> = clip_asset_ids.map(|ids| {
+            ids.iter()
+                .filter_map(|&id| self.export_refs.get(id).map(|r| r.key))
+                .collect()
+        });
+
+        let sink = MemorySink::new();
+        let mut summary = ExportSummary::default();
+        for mk in target_mocs {
+            match export_live2d_model_with_sink(
+                &self.manager,
+                &self.assembly_loader,
+                mk,
+                &self.container_map,
+                Path::new(""),
+                &self.export_options.live2d_options,
+                clips.as_deref(),
+                &sink,
+            ) {
+                Ok(_) => summary.exported += 1,
+                Err(e) => {
+                    summary.failed += 1;
+                    summary.errors.push(format!("{e}"));
+                }
+            }
+        }
+        Ok((summary, sink.into_files()))
+    }
+
     pub fn export_class_structures(&self, output_dir: &Path) -> Result<usize> {
+        self.export_class_structures_with_sink(output_dir, &FsSink)
+    }
+
+    pub fn export_class_structures_to_memory(&self) -> Result<(usize, BTreeMap<String, Vec<u8>>)> {
+        let sink = MemorySink::new();
+        let count = self.export_class_structures_with_sink(Path::new(""), &sink)?;
+        Ok((count, sink.into_files()))
+    }
+
+    fn export_class_structures_with_sink(
+        &self,
+        output_dir: &Path,
+        sink: &dyn ExportSink,
+    ) -> Result<usize> {
         let mut count = 0usize;
         for cs in &self.class_structures {
             let dir = output_dir.join(crate::live2d::sanitize_filename(&cs.unity_version));
-            std::fs::create_dir_all(&dir)?;
+            sink.create_dir_all(&dir)?;
             let fname = format!(
                 "{} {}.txt",
                 cs.type_id,
                 crate::live2d::sanitize_filename(&cs.type_name)
             );
-            std::fs::write(dir.join(fname), &cs.structure)?;
+            sink.write_file(&dir.join(fname), cs.structure.as_bytes())?;
             count += 1;
         }
         Ok(count)

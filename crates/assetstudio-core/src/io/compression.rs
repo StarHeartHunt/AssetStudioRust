@@ -84,16 +84,37 @@ pub fn decompress_block(
             })
         }
         CompressionType::Zstd => {
-            let out = zstd::bulk::decompress(compressed, uncompressed_size).or_else(|_| {
-                let mut decoder = zstd::stream::read::Decoder::new(Cursor::new(compressed))?;
-                let mut buf = Vec::with_capacity(uncompressed_size);
-                decoder.read_to_end(&mut buf)?;
-                Ok::<Vec<u8>, std::io::Error>(buf)
-            }).map_err(|e| AssetStudioError::Decompression {
-                algorithm: "Zstd",
-                message: e.to_string(),
-            })?;
-            Ok(out)
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let out = zstd::bulk::decompress(compressed, uncompressed_size)
+                    .or_else(|_| {
+                        let mut decoder = zstd::stream::read::Decoder::new(Cursor::new(compressed))?;
+                        let mut buf = Vec::with_capacity(uncompressed_size);
+                        decoder.read_to_end(&mut buf)?;
+                        Ok::<Vec<u8>, std::io::Error>(buf)
+                    })
+                    .map_err(|e| AssetStudioError::Decompression {
+                        algorithm: "Zstd",
+                        message: e.to_string(),
+                    })?;
+                Ok(out)
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                let mut decoder = ruzstd::decoding::StreamingDecoder::new(Cursor::new(compressed))
+                    .map_err(|e| AssetStudioError::Decompression {
+                        algorithm: "Zstd",
+                        message: e.to_string(),
+                    })?;
+                let mut out = Vec::with_capacity(uncompressed_size);
+                decoder.read_to_end(&mut out).map_err(|e| {
+                    AssetStudioError::Decompression {
+                        algorithm: "Zstd",
+                        message: e.to_string(),
+                    }
+                })?;
+                Ok(out)
+            }
         }
         CompressionType::Oodle => {
             let mut extractor = oozextract::Extractor::new();

@@ -11,6 +11,7 @@ buildDependenciesFromSource: false
 files:
   - dist-electron/**/*
   - .output/public/**/*
+  - "!.output/public/wasm/**/*"
   - package.json
   - "!node_modules/**/*"
 extraResources:

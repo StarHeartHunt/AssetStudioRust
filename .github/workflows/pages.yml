@@ -1,0 +1,86 @@
+name: Deploy Web (WASM) to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build WASM & Nuxt Web SPA
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Rust (wasm32-unknown-unknown)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: wasm32
+
+      - name: Install wasm-bindgen CLI (matching Cargo.lock) & wasm-opt
+        shell: bash
+        run: |
+          WBG_VER=$(grep -A 1 'name = "wasm-bindgen"' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p' | head -n 1)
+          echo "Installing wasm-bindgen v${WBG_VER}..."
+          mkdir -p "${HOME}/.cargo/bin"
+          curl -fsSL "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${WBG_VER}/wasm-bindgen-${WBG_VER}-x86_64-unknown-linux-musl.tar.gz" \
+            | tar -xz --strip-components=1 -C "${HOME}/.cargo/bin" "wasm-bindgen-${WBG_VER}-x86_64-unknown-linux-musl/wasm-bindgen"
+          wasm-bindgen --version
+          sudo apt-get update -qq && sudo apt-get install -y -qq binaryen || true
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.node-version'
+          cache: pnpm
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Rust WebAssembly engine
+        run: node scripts/build-wasm.mjs --release
+
+      - name: Build Nuxt SPA for GitHub Pages
+        env:
+          NUXT_APP_BASE_URL: /${{ github.event.repository.name }}/
+        run: |
+          pnpm --filter @assetstudio/app build:web
+          touch app/.output/public/.nojekyll
+          ls -lh app/.output/public app/.output/public/wasm
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: app/.output/public
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
