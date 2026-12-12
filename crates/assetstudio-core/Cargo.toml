@@ -1,0 +1,25 @@
+[package]
+name = "assetstudio-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+indexmap.workspace = true
+parking_lot.workspace = true
+regex.workspace = true
+base64.workspace = true
+crc32fast.workspace = true
+xxhash-rust.workspace = true
+half.workspace = true
+lz4_flex.workspace = true
+lzma-rs.workspace = true
+brotli.workspace = true
+zstd.workspace = true
+flate2.workspace = true
+zip.workspace = true
+oozextract.workspace = true
+tempfile.workspace = true

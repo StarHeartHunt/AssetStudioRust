@@ -1,0 +1,17 @@
+{
+  "name": "assetstudio-rust-workspace",
+  "version": "0.20.0",
+  "private": true,
+  "type": "module",
+  "description": "AssetStudioRust - Rust core + Electron (Nuxt 4 / Vue 3) monorepo workspace",
+  "scripts": {
+    "postinstall": "node scripts/ensure-electron.mjs",
+    "build:native": "node scripts/build-native.mjs",
+    "build:cli": "cargo build -p assetstudio-cli --release",
+    "test:rust": "cargo test --workspace",
+    "typecheck": "pnpm --filter @assetstudio/app typecheck",
+    "build": "pnpm --filter @assetstudio/app build",
+    "dev": "pnpm --filter @assetstudio/app dev",
+    "start": "pnpm --filter @assetstudio/app start"
+  }
+}

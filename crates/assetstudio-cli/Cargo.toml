@@ -1,0 +1,11 @@
+[package]
+name = "assetstudio-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+assetstudio-core = { path = "../assetstudio-core" }
+assetstudio-export = { path = "../assetstudio-export" }
+clap.workspace = true
+serde_json.workspace = true

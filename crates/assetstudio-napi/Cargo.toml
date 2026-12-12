@@ -1,0 +1,20 @@
+[package]
+name = "assetstudio-napi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+assetstudio-core = { path = "../assetstudio-core" }
+assetstudio-export = { path = "../assetstudio-export" }
+napi.workspace = true
+napi-derive.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+parking_lot.workspace = true
+
+[build-dependencies]
+napi-build.workspace = true

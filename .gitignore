@@ -1,0 +1,14 @@
+/target
+/node_modules
+/app/node_modules
+/app/.nuxt
+/app/.output
+/app/dist
+/app/dist-electron
+/app/release
+/app/out
+/AssetStudioOutput
+*.node
+*.log
+.DS_Store
+temp/

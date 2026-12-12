@@ -1,0 +1,30 @@
+[package]
+name = "assetstudio-export"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+assetstudio-core = { path = "../assetstudio-core" }
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+indexmap.workspace = true
+parking_lot.workspace = true
+rayon.workspace = true
+regex.workspace = true
+base64.workspace = true
+crc32fast.workspace = true
+xxhash-rust.workspace = true
+half.workspace = true
+chrono.workspace = true
+lz4_flex.workspace = true
+texture2ddecoder.workspace = true
+image.workspace = true
+fsbex.workspace = true
+symphonia.workspace = true
+unity-typetree-gen.workspace = true
+
+[dev-dependencies]
+flate2.workspace = true
+tempfile.workspace = true

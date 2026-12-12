@@ -1,0 +1,90 @@
+# AssetStudioRust
+
+A high-performance Unity asset explorer, previewer, and exporter with a **pure-Rust core** and an **Electron + Nuxt 4 (Vue 3)** desktop frontend, faithfully aligned with [AssetStudio](https://github.com/Perfare/AssetStudio) and [AssetStudioMod](https://github.com/aelurum/AssetStudio).
+
+## Architecture
+
+```
+AssetStudioRust/
+├── Cargo.toml                # Rust Cargo workspace root
+├── pnpm-workspace.yaml       # pnpm workspace root (packages: ['app'])
+├── package.json              # Root workspace scripts (Rust + App orchestration)
+├── crates/
+│   ├── assetstudio-core/     # Pure-Rust Unity binary parser & AssetsManager
+│   ├── assetstudio-export/   # Pure-Rust decoders, preview builders, FBX/GLB/OBJ/Live2D/audio/image exporters
+│   ├── assetstudio-napi/     # ABI-stable N-API native addon (app/native/assetstudio_napi.node)
+│   └── assetstudio-cli/      # CLI aligned with AssetStudioModCLI
+├── app/                      # @assetstudio/app (Electron + Nuxt 4 + Vue 3 workspace package)
+│   ├── electron/             # Main process (app:// protocol + IPC + N-API host) & Preload bridge
+│   ├── src/                  # Nuxt 4 SPA (Vue 3, @tanstack/vue-virtual, Three.js, lucide-vue-next)
+│   ├── native/               # Built N-API binary (assetstudio_napi.node)
+│   ├── nuxt.config.ts
+│   ├── tsconfig.json
+│   └── package.json
+└── scripts/
+    ├── build-native.mjs      # Builds assetstudio-napi -> app/native/assetstudio_napi.node
+    ├── build-electron.mjs    # Bundles app/electron/{main,preload}.ts -> app/dist-electron/
+    └── ensure-electron.mjs   # Postinstall guard for Electron binary extraction
+```
+
+## Key Features
+
+- **Wide Unity Version Coverage**: Unity **1.2 – 7000.0** and **Tuanjie 1.0 – 1.10**
+  - `SerializedFile` formats v1 – v26 (including v23 `ExtractedTypeTreeSupport` `tthm`, v24 `IndependentTypeTreeVersion`, v26 `SharedSubTreeSupport`, legacy v5–v9 recursive TypeTrees)
+  - `UnityFS` (v6–v9, `BlocksInfoAtTheEnd`, UnityCN detection, fake-header & multi-bundle loading), `UnityWeb`, `UnityRaw`, `UnityWebData1.0`, `TuanjieWebData1.0`
+  - Compression: LZ4, LZ4HC, LZMA, Zstd, Oodle, GZip, Brotli, Zip/APK, `.split0` auto-merging, disk-cache decompression
+  - Unity 6000.6+ `cah:/` external resource path resolution & `.asmo` Game Options presets
+- **Pure-Rust Media & 3D Decoders / Exporters** (zero native C/C++ runtime DLLs required):
+  - **Texture2D / Texture2DArray**: 60+ `TextureFormat`s (BC1–BC7, ASTC, ATC, ETC1/ETC2/EAC, PVRTC, Crunch, UnityCrunch, Switch Tegra GOB deswizzle, DXT5nm normal unpack) → PNG / WebP / TGA / BMP / JPEG
+  - **Sprite**: `SpriteAtlas` resolution, rotation/flip undo, tight polygon clipping, original canvas padding, alpha mask blending (`Off` / `On` / `Preview` / `MaskOnly`)
+  - **AudioClip**: Pure-Rust FSB5 extraction + Symphonia transcoding to PCM16 WAV, legacy Unity <2.6 raw WAV header synthesis
+  - **Mesh / Models / Animation**: OBJ, pure-Rust **FBX 7.4** (Binary & ASCII, skins, bind poses, blend shapes, animation curves with Euler unroll filter), and **glTF 2.0 Binary (`.glb`)**
+  - **Shader**: Unity <5.3, 5.3–5.4 LZ4 blob, 5.5+ ShaderLab reconstruction + SMOL-V / SPIR-V / Metal / GLSL / DXBC
+  - **MonoBehaviour**: Pure-Rust `.NET` Managed / DummyDll TypeTree generation (`unity-typetree-gen`)
+  - **Live2D Cubism (SDK 3.0 – 5.3)**: `.moc3` inspection & full model export (`.moc3`, textures, `.model3.json`, `.cdi3.json`, expressions, motions)
+- **Desktop UX Aligned with AssetStudio / AssetStudioMod**:
+  - Menu bar (`File`, `Options`, `Model`, `Export`, `Filter Type`, `Debug`, `About`, right-aligned `Theme`)
+  - Resizable split-pane with virtualized `Asset List` (Alphanum natural sorting, `Include`/`Exclude`/`RegexName`/`RegexContainer` filter modes, click-ordered `AnimationClip` selection), `Scene Hierarchy` (cascading checkboxes & Enter-cycle search), and `Asset Classes`
+  - Interactive `Preview` (pan/zoom Texture & Sprite viewer, Three.js 3D Mesh viewport with CadetBlue lighting, WebAudio waveform Audio player, live `@font-face` Font specimen, Shader/Text viewer, Live2D info) and `Dump` (plain text + chunked JSON Tree View)
+  - Drag & drop files, folders, APKs, or `.asmo` files anywhere on the window
+
+## Preview Keyboard Shortcuts
+
+| Shortcut | Action |
+|---|---|
+| `Ctrl + R / G / B / A` | Toggle Texture / Sprite RGBA channels |
+| `Ctrl + M` | Cycle Sprite alpha mask mode (`Off` / `On` / `Preview` / `MaskOnly`) |
+| `Ctrl + W` | Cycle 3D Mesh wireframe mode (`Fill` / `Wireframe` / `Fill + Wire`) |
+| `Ctrl + S` | Toggle 3D Mesh shading vs vertex colors |
+| `Ctrl + N` | Toggle 3D Mesh embedded normals vs recalculated smooth normals |
+
+## Build & Run
+
+### Prerequisites
+- Rust toolchain (1.85+ / Edition 2024)
+- Node.js 20+ and `pnpm`
+
+### 1. Build Native Rust Addon & Run Tests
+```bash
+cargo test --workspace
+pnpm run build:native -- --release
+```
+
+### 2. Install Frontend Dependencies & Launch Desktop App
+```bash
+pnpm install
+pnpm run start          # Builds Electron + Nuxt 4 SPA and launches Electron
+# Or for hot-reload development:
+pnpm run dev
+```
+
+### 3. CLI Usage
+```bash
+pnpm run build:cli
+./target/release/assetstudio-cli <input_path> -m info
+./target/release/assetstudio-cli <input_path> -m export -o <out_dir> -t tex2d,audio,mesh
+./target/release/assetstudio-cli <input_path> -m splitObjects -o <out_dir> --glb
+./target/release/assetstudio-cli <input_path> -m live2d -o <out_dir>
+./target/release/assetstudio-cli <bundle_path> -m extract -o <out_dir>
+./target/release/assetstudio-cli <input_path> -m xml -o <out_dir>
+```
