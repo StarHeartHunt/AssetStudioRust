@@ -34,23 +34,32 @@ function run(cmd, args, opts = {}) {
 function updateWorkspaceCargoToml(filePath, nextVersion) {
   const original = fs.readFileSync(filePath, 'utf8')
   const lines = original.split('\n')
-  let inWorkspacePackage = false
+  let section = null
   let replaced = false
   let prevVersion = null
+  const updatedInternalDeps = []
 
   for (let i = 0; i < lines.length; i++) {
     const trimmed = lines[i].trim()
     if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
-      inWorkspacePackage = trimmed === '[workspace.package]'
+      section = trimmed
       continue
     }
-    if (inWorkspacePackage) {
+    if (section === '[workspace.package]' && !replaced) {
       const match = lines[i].match(/^(\s*version\s*=\s*")([^"]+)(".*)$/)
       if (match) {
         prevVersion = match[2]
         lines[i] = `${match[1]}${nextVersion}${match[3]}`
         replaced = true
-        break
+      }
+    } else if (section === '[workspace.dependencies]') {
+      // Keep internal workspace path dependencies (path = "crates/...") version-synced for crates.io
+      const depMatch = lines[i].match(
+        /^(\s*([A-Za-z0-9_-]+)\s*=\s*\{[^}]*\bpath\s*=\s*"crates\/[^"]+"[^}]*\bversion\s*=\s*")([^"]+)(".*)$/
+      )
+      if (depMatch) {
+        updatedInternalDeps.push({ name: depMatch[2], prev: depMatch[3] })
+        lines[i] = `${depMatch[1]}${nextVersion}${depMatch[4]}`
       }
     }
   }
@@ -59,7 +68,7 @@ function updateWorkspaceCargoToml(filePath, nextVersion) {
     throw new Error(`Could not find [workspace.package] version in ${filePath}`)
   }
 
-  return { prevVersion, content: lines.join('\n') }
+  return { prevVersion, updatedInternalDeps, content: lines.join('\n') }
 }
 
 function updatePackageJsonVersion(filePath, nextVersion) {
@@ -156,6 +165,9 @@ function main() {
 
   console.log(`[release] Target version: ${version} (tag: ${tag})`)
   console.log(`  - Cargo.toml:       ${cargoRes.prevVersion} -> ${version}`)
+  for (const dep of cargoRes.updatedInternalDeps) {
+    console.log(`    - dep ${dep.name}: ${dep.prev} -> ${version}`)
+  }
   console.log(`  - package.json:     ${rootPkgRes.prevVersion} -> ${version}`)
   console.log(`  - app/package.json: ${appPkgRes.prevVersion} -> ${version}`)
 
@@ -198,9 +210,14 @@ function main() {
     return
   }
 
-  // 6. Commit release changes and create annotated tag
+  // 6. Commit release changes (if any) and create annotated tag
   run('git', ['add', ...filesToStage])
-  run('git', ['commit', '-m', `chore(release): ${tag}`])
+  const staged = run('git', ['diff', '--cached', '--name-only'], { capture: true }).trim()
+  if (staged) {
+    run('git', ['commit', '-m', `chore(release): ${tag}`])
+  } else {
+    console.log('[release] Manifests and changelog are already up to date; tagging current HEAD.')
+  }
   run('git', ['tag', '-a', tag, '-m', `Release ${tag}`])
 
   let branch = 'main'

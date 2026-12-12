@@ -1,11 +1,19 @@
 [package]
 name = "assetstudio-cli"
+description = "Fast pure-Rust CLI for exploring, dumping, and exporting Unity and Tuanjie game assets"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories = ["command-line-utilities", "game-development"]
 
 [dependencies]
-assetstudio-core = { path = "../assetstudio-core" }
-assetstudio-export = { path = "../assetstudio-export" }
+assetstudio-core.workspace = true
+assetstudio-export.workspace = true
 clap.workspace = true
 serde_json.workspace = true

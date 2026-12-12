@@ -11,10 +11,17 @@ members = [
 [workspace.package]
 version = "0.20.0"
 edition = "2024"
+rust-version = "1.85"
 license = "MIT"
 authors = ["AssetStudioRust Contributors"]
+repository = "https://github.com/StarHeartHunt/AssetStudioRust"
+homepage = "https://github.com/StarHeartHunt/AssetStudioRust"
+readme = "README.md"
+keywords = ["unity", "assetstudio", "assets", "gamedev", "parser"]
 
 [workspace.dependencies]
+assetstudio-core = { path = "crates/assetstudio-core", version = "0.20.0" }
+assetstudio-export = { path = "crates/assetstudio-export", version = "0.20.0" }
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

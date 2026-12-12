@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const release = args.includes('--release');
+const locked = args.includes('--locked');
 const profile = release ? 'release' : 'debug';
 
 let targetTriple = null;
@@ -20,6 +21,7 @@ if (targetIdx !== -1 && args[targetIdx + 1]) {
 const cargoCmd = [
   'cargo build -p assetstudio-napi',
   release ? '--release' : '',
+  locked ? '--locked' : '',
   targetTriple ? `--target ${targetTriple}` : '',
 ]
   .filter(Boolean)

@@ -1,11 +1,19 @@
 [package]
 name = "assetstudio-export"
+description = "Pure-Rust Unity asset decoders, preview builders, and exporters (Texture2D, Sprite, AudioClip, Mesh/FBX/GLB, Shader/Naga, Live2D)"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories = ["game-development", "multimedia", "rendering"]
 
 [dependencies]
-assetstudio-core = { path = "../assetstudio-core" }
+assetstudio-core.workspace = true
 thiserror.workspace = true
 serde.workspace = true
 serde_json.workspace = true

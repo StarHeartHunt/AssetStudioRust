@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="app/public/logo.png" alt="AssetStudioRust Logo" width="112" height="112" />
+  <img src="https://raw.githubusercontent.com/StarHeartHunt/AssetStudioRust/main/app/public/logo.png" alt="AssetStudioRust Logo" width="112" height="112" />
 </p>
 
 <h1 align="center">AssetStudioRust</h1>

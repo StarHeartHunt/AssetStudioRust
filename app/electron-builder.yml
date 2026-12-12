@@ -23,7 +23,8 @@ extraResources:
 mac:
   icon: build/icon.icns
   category: public.app-category.developer-tools
-  identity: null
+  hardenedRuntime: true
+  gatekeeperAssess: false
   artifactName: "${productName}-${version}-mac-${arch}.${ext}"
   target:
     - dmg

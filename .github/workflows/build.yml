@@ -19,11 +19,16 @@ jobs:
     outputs:
       version: ${{ steps.meta.outputs.version }}
       is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+      mac_signed: ${{ steps.meta.outputs.mac_signed }}
+      mac_notarized: ${{ steps.meta.outputs.mac_notarized }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Verify manifest versions & tag consistency
+      - name: Verify manifest versions, internal crate deps & tag consistency
         id: meta
+        env:
+          HAS_MAC_SIGN: ${{ secrets.CSC_LINK != '' && secrets.CSC_KEY_PASSWORD != '' }}
+          HAS_MAC_NOTARIZE: ${{ secrets.CSC_LINK != '' && secrets.CSC_KEY_PASSWORD != '' && secrets.APPLE_API_KEY_BASE64 != '' && secrets.APPLE_API_KEY_ID != '' && secrets.APPLE_API_ISSUER != '' }}
         run: |
           node - <<'EOF'
           const fs = require('node:fs')
@@ -44,6 +49,21 @@ jobs:
             )
           }
 
+          // Verify internal workspace path dependencies match [workspace.package].version for crates.io publishing
+          const depsBlock = cargoToml.match(/\[workspace\.dependencies\]([\s\S]*?)(?:\n\[|$)/)
+          if (depsBlock) {
+            const internalDepRe = /^\s*([A-Za-z0-9_-]+)\s*=\s*\{[^}]*\bpath\s*=\s*"crates\/[^"]+"[^}]*\}/gm
+            for (const m of depsBlock[1].matchAll(internalDepRe)) {
+              const depName = m[1]
+              const verMatch = m[0].match(/\bversion\s*=\s*"([^"]+)"/)
+              if (!verMatch || verMatch[1] !== cargoVersion) {
+                throw new Error(
+                  `Internal workspace dependency "${depName}" version (${verMatch?.[1] ?? 'missing'}) does not match workspace version "${cargoVersion}".`
+                )
+              }
+            }
+          }
+
           const ref = process.env.GITHUB_REF || ''
           const refName = process.env.GITHUB_REF_NAME || ''
           if (ref.startsWith('refs/tags/v')) {
@@ -56,13 +76,17 @@ jobs:
           }
 
           const isPrerelease = cargoVersion.includes('-')
+          const macSigned = process.env.HAS_MAC_SIGN === 'true'
+          const macNotarized = process.env.HAS_MAC_NOTARIZE === 'true'
           fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${cargoVersion}\n`)
           fs.appendFileSync(process.env.GITHUB_OUTPUT, `is_prerelease=${isPrerelease}\n`)
-          console.log(`Validated version: ${cargoVersion} (prerelease=${isPrerelease})`)
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `mac_signed=${macSigned}\n`)
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `mac_notarized=${macNotarized}\n`)
+          console.log(`Validated version: ${cargoVersion} (prerelease=${isPrerelease}, mac_signed=${macSigned}, mac_notarized=${macNotarized})`)
           EOF
 
   verify:
-    name: Verify Tests, Lint & Typecheck
+    name: Verify Tests, Packaging, Lint & Typecheck
     needs: prepare
     runs-on: ubuntu-latest
     steps:
@@ -70,6 +94,8 @@ jobs:
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
 
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
@@ -77,8 +103,13 @@ jobs:
       - name: Run Rust workspace tests
         run: cargo test --workspace --locked
 
-      - name: Verify CLI & N-API build cleanly
-        run: cargo check --workspace --locked
+      - name: Verify CLI, N-API & WASM build cleanly
+        run: |
+          cargo check --workspace --locked
+          cargo check -p assetstudio-wasm --target wasm32-unknown-unknown --locked
+
+      - name: Verify crates.io packaging dry-run
+        run: cargo publish --workspace --dry-run --locked
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -156,7 +187,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build Rust N-API native addon (${{ matrix.rust_target }})
-        run: node scripts/build-native.mjs --release --target ${{ matrix.rust_target }}
+        run: node scripts/build-native.mjs --release --locked --target ${{ matrix.rust_target }}
 
       - name: Build Rust CLI (${{ matrix.rust_target }})
         run: cargo build -p assetstudio-cli --release --locked --target ${{ matrix.rust_target }}
@@ -164,7 +195,58 @@ jobs:
       - name: Build Electron & Nuxt SPA
         run: pnpm run build
 
+      - name: Package Desktop App (macOS Signed${{ needs.prepare.outputs.mac_notarized == 'true' && ' & Notarized' || '' }})
+        if: matrix.platform == 'macos' && needs.prepare.outputs.mac_signed == 'true'
+        shell: bash
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          MAC_NOTARIZED: ${{ needs.prepare.outputs.mac_notarized }}
+        run: |
+          set -euo pipefail
+          KEY_PATH=""
+          cleanup() {
+            if [ -n "$KEY_PATH" ] && [ -f "$KEY_PATH" ]; then
+              rm -f "$KEY_PATH"
+            fi
+          }
+          trap cleanup EXIT
+
+          if [ "$MAC_NOTARIZED" = "true" ]; then
+            KEY_PATH="${RUNNER_TEMP}/AuthKey_${APPLE_API_KEY_ID}.p8"
+            node -e '
+              const fs = require("node:fs");
+              const raw = process.env.APPLE_API_KEY_BASE64.trim();
+              const buf = raw.startsWith("-----BEGIN")
+                ? Buffer.from(raw + "\n", "utf8")
+                : Buffer.from(raw.replace(/\s+/g, ""), "base64");
+              fs.writeFileSync(process.argv[1], buf, { mode: 0o600 });
+            ' "$KEY_PATH"
+            export APPLE_API_KEY="$KEY_PATH"
+            echo "macOS signing + Apple notarization enabled (App Store Connect API Key)."
+          else
+            unset APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER
+            echo "macOS signing enabled (notarization secrets not configured)."
+          fi
+
+          pnpm --filter @assetstudio/app exec electron-builder --config electron-builder.yml --publish never ${{ matrix.eb_args }}
+
+          APP_PATH=$(find app/release -maxdepth 2 -name '*.app' -print -quit)
+          if [ -n "$APP_PATH" ]; then
+            echo "Verifying code signature on $APP_PATH ..."
+            codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+            if [ "$MAC_NOTARIZED" = "true" ]; then
+              echo "Verifying notarization ticket and Gatekeeper assessment ..."
+              xcrun stapler validate "$APP_PATH"
+              spctl --assess --type execute --verbose=4 "$APP_PATH"
+            fi
+          fi
+
       - name: Package Desktop App (${{ matrix.platform }}-${{ matrix.arch }})
+        if: matrix.platform != 'macos' || needs.prepare.outputs.mac_signed != 'true'
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: pnpm --filter @assetstudio/app exec electron-builder --config electron-builder.yml --publish never ${{ matrix.eb_args }}
@@ -221,7 +303,7 @@ jobs:
           ls -lh dist-artifacts/
           cat dist-artifacts/SHA256SUMS.txt
 
-      - name: Generate Release Notes (git-cliff)
+      - name: Generate Changelog (git-cliff)
         id: git-cliff
         uses: orhun/git-cliff-action@v4
         with:
@@ -229,16 +311,65 @@ jobs:
           args: --current --strip all --verbose
           github_token: ${{ secrets.GITHUB_TOKEN }}
         env:
-          OUTPUT: release-notes.md
+          OUTPUT: cliff-notes.md
 
-      - name: Preview Release Notes
-        run: cat "${{ steps.git-cliff.outputs.changelog }}"
+      - name: Compose Release Notes with Quick Download Table
+        run: |
+          node scripts/generate-release-notes.mjs \
+            --artifacts-dir dist-artifacts \
+            --tag "${{ github.ref_name }}" \
+            --repo "${{ github.repository }}" \
+            --changelog "${{ steps.git-cliff.outputs.changelog }}" \
+            --output release-notes.md \
+            --mac-signed "${{ needs.prepare.outputs.mac_signed }}" \
+            --mac-notarized "${{ needs.prepare.outputs.mac_notarized }}"
+          cat release-notes.md
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           name: AssetStudioRust ${{ github.ref_name }}
-          body_path: ${{ steps.git-cliff.outputs.changelog }}
+          body_path: release-notes.md
           prerelease: ${{ needs.prepare.outputs.is_prerelease == 'true' }}
           generate_release_notes: false
           files: dist-artifacts/*
+
+  publish-crates:
+    name: Publish Crates to crates.io
+    needs: [prepare, verify, build, release]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Determine crates.io authentication mode
+        id: auth-mode
+        env:
+          HAS_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
+        run: |
+          if [ "$HAS_TOKEN" = "true" ]; then
+            echo "use_oidc=false" >> "$GITHUB_OUTPUT"
+            echo "Using CARGO_REGISTRY_TOKEN secret for crates.io publishing."
+          else
+            echo "use_oidc=true" >> "$GITHUB_OUTPUT"
+            echo "Using crates.io OIDC Trusted Publishing."
+          fi
+
+      - name: Authenticate with crates.io (OIDC Trusted Publishing)
+        if: steps.auth-mode.outputs.use_oidc == 'true'
+        id: crates-auth
+        uses: rust-lang/crates-io-auth-action@v1
+
+      - name: Publish workspace crates to crates.io
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN || steps.crates-auth.outputs.token }}
+        run: cargo publish --workspace --locked

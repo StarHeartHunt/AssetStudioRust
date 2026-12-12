@@ -1,8 +1,16 @@
 [package]
 name = "assetstudio-core"
+description = "Pure-Rust Unity and Tuanjie binary asset parser and AssetsManager (native + WebAssembly)"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories = ["game-development", "parser-implementations"]
 
 [dependencies]
 thiserror.workspace = true

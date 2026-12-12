@@ -1,6 +1,7 @@
 {
   "name": "assetstudio-rust-workspace",
   "version": "0.20.0",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.16.1",

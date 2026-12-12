@@ -1,15 +1,20 @@
 [package]
 name = "assetstudio-wasm"
+description = "Internal WebAssembly bindings for the AssetStudioRust online web app"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
 
 [lib]
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-assetstudio-core = { path = "../assetstudio-core" }
-assetstudio-export = { path = "../assetstudio-export" }
+assetstudio-core.workspace = true
+assetstudio-export.workspace = true
 wasm-bindgen.workspace = true
 serde.workspace = true
 serde_json.workspace = true
