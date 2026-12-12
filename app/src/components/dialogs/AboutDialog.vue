@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { X } from 'lucide-vue-next'
 
-const { state } = useAssetStudio()
+const { state, appVersion } = useAssetStudio()
 </script>
 
 <template>
@@ -17,7 +17,7 @@ const { state } = useAssetStudio()
       <div class="as-modal-body" style="user-select: text">
         <div>
           <div style="font-size: 16px; font-weight: 700">
-            AssetStudioRust v0.20.0
+            AssetStudioRust v{{ appVersion }}
           </div>
           <div style="color: var(--text-muted); margin-top: 2px">
             High-performance Rust core + Electron + Nuxt 4 / Vue 3 reimplementation aligned with AssetStudio &amp; AssetStudioMod.

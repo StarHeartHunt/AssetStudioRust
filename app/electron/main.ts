@@ -119,7 +119,7 @@ function createWindow(): void {
     height: 760,
     minWidth: 640,
     minHeight: 420,
-    title: 'AssetStudioRust v0.20.0',
+    title: `AssetStudioRust v${app.getVersion()}`,
     backgroundColor: '#f3f4f6',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),

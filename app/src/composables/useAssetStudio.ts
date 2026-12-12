@@ -134,6 +134,7 @@ function toPlain<T>(value: T): T {
 
 export function useAssetStudio() {
   const api = () => window.assetStudio
+  const appVersion = String(useRuntimeConfig().public.appVersion || '0.0.0')
 
   const effectiveTheme = computed<'light' | 'dark'>(() => {
     if (state.colorTheme === 'light' || state.colorTheme === 'dark') {
@@ -199,12 +200,12 @@ export function useAssetStudio() {
   async function updateWindowTitle() {
     const ov = state.overview
     if (ov.file_count === 0) {
-      await api().setTitle('AssetStudioRust v0.20.0')
+      await api().setTitle(`AssetStudioRust v${appVersion}`)
       return
     }
     const tj = ov.is_tuanjie ? ' - Tuanjie Engine' : ''
     await api().setTitle(
-      `AssetStudioRust v0.20.0 - ${ov.product_name || 'no productName'} - ${ov.unity_version} - ${ov.target_platform}${tj}`
+      `AssetStudioRust v${appVersion} - ${ov.product_name || 'no productName'} - ${ov.unity_version} - ${ov.target_platform}${tj}`
     )
   }
 
@@ -719,6 +720,7 @@ export function useAssetStudio() {
 
   return {
     state,
+    appVersion,
     effectiveTheme,
     init,
     applyTheme,
