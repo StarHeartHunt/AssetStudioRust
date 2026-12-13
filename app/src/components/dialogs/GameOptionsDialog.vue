@@ -29,7 +29,7 @@ const presets = [
   { label: 'Tuanjie 1.3', ver: '2022.3.2t13' }
 ]
 
-const compressionModes = ['Auto', 'None', 'Lzma', 'Lz4', 'Lz4HC', 'Zstd', 'Oodle']
+const compressionModes = ['Auto', 'None', 'Lzma', 'Lz4', 'Lz4HC', 'Lzham', 'Zstd', 'Oodle']
 
 async function onLoadAsmo() {
   const files = await window.assetStudio.openFiles({

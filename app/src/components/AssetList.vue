@@ -20,24 +20,43 @@ const scrollEl = ref<HTMLElement | null>(null)
 const filterInput = ref(state.searchText)
 let debounceTimer: ReturnType<typeof setTimeout> | null = null
 
+function cancelDebounce() {
+  if (debounceTimer) {
+    clearTimeout(debounceTimer)
+    debounceTimer = null
+  }
+}
+
 watch(
   () => state.searchText,
   (v) => {
-    if (filterInput.value !== v) filterInput.value = v
+    if (filterInput.value !== v) {
+      cancelDebounce()
+      filterInput.value = v
+    }
+  }
+)
+
+watch(
+  () => state.busy,
+  (busy) => {
+    if (busy) cancelDebounce()
   }
 )
 
 function onFilterInput() {
   state.searchText = filterInput.value
-  if (debounceTimer) clearTimeout(debounceTimer)
+  cancelDebounce()
+  if (state.busy) return
   // 800ms debounce matching AssetStudioMod
   debounceTimer = setTimeout(() => {
+    debounceTimer = null
     void applyFilterAndSort()
   }, 800)
 }
 
 function onFilterImmediate() {
-  if (debounceTimer) clearTimeout(debounceTimer)
+  cancelDebounce()
   state.searchText = filterInput.value
   void applyFilterAndSort()
 }

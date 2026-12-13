@@ -10,7 +10,10 @@ const draft = ref<ExportOptions | null>(null)
 
 onMounted(async () => {
   const src = state.exportOptions ?? (await window.assetStudio.getExportOptions())
-  draft.value = JSON.parse(JSON.stringify(src))
+  const copy: ExportOptions = JSON.parse(JSON.stringify(src))
+  // Normalize any legacy persisted FBX version index to the genuinely implemented 7.4 (3) or 7.5 (4) formats
+  copy.fbx_settings.fbx_version_index = copy.fbx_settings.fbx_version_index >= 4 ? 4 : 3
+  draft.value = copy
 })
 
 async function onApply() {
@@ -21,14 +24,8 @@ async function onApply() {
 }
 
 const fbxVersions = [
-  'FBX 2011',
-  'FBX 2012',
-  'FBX 2013',
-  'FBX 2014 / 2015 (7.4)',
-  'FBX 2016 / 2017 (7.5)',
-  'FBX 2018',
-  'FBX 2019',
-  'FBX 2020'
+  { value: 3, label: 'FBX 2014 / 2015 (7.4 — 32-bit binary)' },
+  { value: 4, label: 'FBX 2016 – 2020 (7.5 — 64-bit binary)' }
 ]
 </script>
 
@@ -204,7 +201,7 @@ const fbxVersions = [
               <span style="width: 120px">FBX format:</span>
               <select v-model.number="draft.fbx_settings.fbx_format" class="as-select" style="flex: 1">
                 <option :value="0">
-                  Binary (FBX 7.4)
+                  Binary
                 </option>
                 <option :value="1">
                   ASCII
@@ -214,8 +211,8 @@ const fbxVersions = [
             <div class="as-row">
               <span style="width: 120px">FBX version:</span>
               <select v-model.number="draft.fbx_settings.fbx_version_index" class="as-select" style="flex: 1">
-                <option v-for="(v, idx) in fbxVersions" :key="v" :value="idx">
-                  {{ v }}
+                <option v-for="v in fbxVersions" :key="v.value" :value="v.value">
+                  {{ v.label }}
                 </option>
               </select>
             </div>

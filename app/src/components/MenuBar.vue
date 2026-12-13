@@ -22,6 +22,7 @@ const {
   runExportAnimator,
   runExportModel,
   runExportLive2D,
+  runExportClassStructures,
   runExtract
 } = useAssetStudio()
 
@@ -131,16 +132,7 @@ async function onLoadAsmo() {
 
 async function onExportClasses() {
   closeMenus()
-  const dir = await window.assetStudio.openFolder('Select folder to export class structures', 'export')
-  if (!dir) return
-  try {
-    const count = await window.assetStudio.exportClassStructures(dir)
-    state.statusText = isWeb.value
-      ? `Exported ${count} class structure(s) (download started)`
-      : `Exported ${count} class structure(s) to ${dir}`
-  } catch (e) {
-    state.statusText = `Export class structures failed: ${e}`
-  }
+  await runExportClassStructures()
 }
 
 function isTypeChecked(t: string): boolean {
