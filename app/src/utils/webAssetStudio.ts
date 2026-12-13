@@ -212,20 +212,22 @@ export function createWebAssetStudioApi(baseURL: string): AssetStudioApi {
 
   // Virtual file / folder registry so existing path-based UI flows work unchanged in browsers
   let virtualSeq = 1
-  const virtualStore = new Map<string, VirtualFileRecord[]>()
+  const virtualStore = new Map<string, { seq: number, records: VirtualFileRecord[] }>()
   const virtualLabels = new Map<string, string>()
 
   function registerFile(file: File, relPath?: string): string {
     const name = relPath || file.webkitRelativePath || file.name
-    const key = `web-file://${virtualSeq++}/${name}`
-    virtualStore.set(key, [{ relPath: name, file }])
+    const seq = virtualSeq++
+    const key = `web-file://${seq}/${name}`
+    virtualStore.set(key, { seq, records: [{ relPath: name, file }] })
     virtualLabels.set(key, name)
     return key
   }
 
   function registerFolder(files: VirtualFileRecord[], folderLabel: string): string {
-    const key = `web-folder://${virtualSeq++}/${folderLabel}`
-    virtualStore.set(key, files)
+    const seq = virtualSeq++
+    const key = `web-folder://${seq}/${folderLabel}`
+    virtualStore.set(key, { seq, records: files })
     virtualLabels.set(key, folderLabel)
     return key
   }
@@ -235,24 +237,69 @@ export function createWebAssetStudioApi(baseURL: string): AssetStudioApi {
     for (const k of keys) {
       const found = virtualStore.get(k)
       if (found) {
-        records.push(...found)
+        records.push(...found.records)
       }
     }
     return records
   }
 
-  async function readRecordsAsTransferable(records: VirtualFileRecord[]): Promise<{
-    named: Array<{ name: string, buffer: ArrayBuffer }>
-    transfer: Transferable[]
-  }> {
-    const named: Array<{ name: string, buffer: ArrayBuffer }> = []
-    const transfer: Transferable[] = []
+  function releaseVirtualKeys(keys: string[]): void {
+    for (const k of keys) {
+      virtualStore.delete(k)
+      virtualLabels.delete(k)
+    }
+  }
+
+  function pruneVirtualStoreBefore(seqLimit: number): void {
+    for (const [k, entry] of virtualStore.entries()) {
+      if (entry.seq < seqLimit) {
+        virtualStore.delete(k)
+        virtualLabels.delete(k)
+      }
+    }
+  }
+
+  // Serialize multi-message streaming transfers so concurrent calls never interleave begin/push/finish
+  let streamQueue: Promise<void> = Promise.resolve()
+  function runSerializedStream<T>(fn: () => Promise<T>): Promise<T> {
+    const prev = streamQueue
+    let release!: () => void
+    streamQueue = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    return prev.then(fn).finally(() => release())
+  }
+
+  // Stream files to the Web Worker in bounded batches (<= 16 MiB or 32 files per transfer),
+  // detaching each ArrayBuffer immediately so the main thread never holds the entire folder in RAM.
+  const MAX_BATCH_BYTES = 16 * 1024 * 1024
+  const MAX_BATCH_FILES = 32
+
+  async function streamRecordsToWorker(pushMethod: string, records: VirtualFileRecord[]): Promise<void> {
+    let batch: Array<{ name: string, buffer: ArrayBuffer }> = []
+    let transfer: Transferable[] = []
+    let batchBytes = 0
+
+    const flush = async () => {
+      if (batch.length === 0) return
+      const curBatch = batch
+      const curTransfer = transfer
+      batch = []
+      transfer = []
+      batchBytes = 0
+      await callEngine(pushMethod, [curBatch], curTransfer)
+    }
+
     for (const rec of records) {
       const buffer = await rec.file.arrayBuffer()
-      named.push({ name: rec.relPath, buffer })
+      batch.push({ name: rec.relPath, buffer })
       transfer.push(buffer)
+      batchBytes += buffer.byteLength
+      if (batchBytes >= MAX_BATCH_BYTES || batch.length >= MAX_BATCH_FILES) {
+        await flush()
+      }
     }
-    return { named, transfer }
+    await flush()
   }
 
   return {
@@ -374,11 +421,24 @@ export function createWebAssetStudioApi(baseURL: string): AssetStudioApi {
       if (records.length === 0) {
         throw new Error('No files selected.')
       }
-      const { named, transfer } = await readRecordsAsTransferable(records)
-      return callEngine('loadFiles', [named], transfer)
+      return runSerializedStream(async () => {
+        try {
+          await callEngine('beginLoad')
+          await streamRecordsToWorker('pushLoadBatch', records)
+          return await callEngine('finishLoad')
+        } finally {
+          releaseVirtualKeys(paths)
+        }
+      })
     },
 
-    clear: () => callEngine('clear'),
+    clear: () => {
+      const clearBeforeSeq = virtualSeq
+      return runSerializedStream(async () => {
+        await callEngine('clear')
+        pruneVirtualStoreBefore(clearBeforeSeq)
+      })
+    },
     getOverview: () => callEngine('getOverview'),
     queryAssets: (query: unknown) => callEngine<number[]>('queryAssets', [query]),
     getAssetsByIds: (ids: number[]) => callEngine('getAssetsByIds', [ids]),
@@ -411,8 +471,12 @@ export function createWebAssetStudioApi(baseURL: string): AssetStudioApi {
       if (!first) {
         throw new Error(`Unable to read .asmo file: ${filePath}`)
       }
-      const buffer = await first.file.arrayBuffer()
-      return callEngine('loadAsmoBytes', [buffer], [buffer])
+      try {
+        const buffer = await first.file.arrayBuffer()
+        return await callEngine('loadAsmoBytes', [buffer], [buffer])
+      } finally {
+        releaseVirtualKeys([filePath])
+      }
     },
 
     saveAsmoFile: async (filePath: string) => {
@@ -422,15 +486,26 @@ export function createWebAssetStudioApi(baseURL: string): AssetStudioApi {
     },
 
     setAssemblyFolder: async (dir: string | null) => {
-      if (!dir) {
-        await callEngine('setAssemblies', [{ label: null, files: [] }])
-        return
-      }
-      const allRecords = resolveVirtualRecords([dir])
-      const dllRecords = allRecords.filter(r => r.relPath.toLowerCase().endsWith('.dll'))
-      const label = virtualLabels.get(dir) || dir
-      const { named, transfer } = await readRecordsAsTransferable(dllRecords)
-      await callEngine('setAssemblies', [{ label, files: named }], transfer)
+      const allRecords = dir ? resolveVirtualRecords([dir]) : []
+      const label = dir ? (virtualLabels.get(dir) || dir) : null
+      await runSerializedStream(async () => {
+        try {
+          if (!dir) {
+            await callEngine('finishAssemblies', [null])
+            return
+          }
+          const dllRecords = allRecords.filter(r => r.relPath.toLowerCase().endsWith('.dll'))
+          if (dllRecords.length === 0) {
+            await callEngine('finishAssemblies', [null])
+            return
+          }
+          await callEngine('beginAssemblies')
+          await streamRecordsToWorker('pushAssemblyBatch', dllRecords)
+          await callEngine('finishAssemblies', [label])
+        } finally {
+          if (dir) releaseVirtualKeys([dir])
+        }
+      })
     },
 
     getAssemblyFolder: () => callEngine<string | null>('getAssemblyFolder'),
@@ -483,12 +558,43 @@ export function createWebAssetStudioApi(baseURL: string): AssetStudioApi {
       return Number(bundle.summaryJson) || bundle.fileCount
     },
 
-    extractArchives: async (inputPaths: string[], _outputDir: string, _isFolder: boolean) => {
+    extractArchives: async (inputPaths: string[], _outputDir: string, isFolder: boolean) => {
       const records = resolveVirtualRecords(inputPaths)
-      const { named, transfer } = await readRecordsAsTransferable(records)
-      const bundle = await callEngine<ExportBundlePayload>('extractArchives', [named], transfer)
-      triggerBrowserDownload(bundle.filename, bundle.mimeType, bundle.buffer)
-      return Number(bundle.summaryJson) || bundle.fileCount
+      const bundle = await runSerializedStream(async () => {
+        try {
+          await callEngine('beginExtract')
+          await streamRecordsToWorker('pushExtractBatch', records)
+          return await callEngine<ExportBundlePayload>('finishExtract', [isFolder])
+        } finally {
+          releaseVirtualKeys(inputPaths)
+        }
+      })
+      if (bundle.fileCount > 0) {
+        triggerBrowserDownload(bundle.filename, bundle.mimeType, bundle.buffer)
+      }
+      let extracted = bundle.fileCount
+      let failed = 0
+      let errors: string[] = []
+      try {
+        const parsed = JSON.parse(bundle.summaryJson) as
+          | number
+          | { extracted?: number, failed?: number, errors?: string[] }
+        if (typeof parsed === 'number') {
+          extracted = parsed
+        } else if (parsed && typeof parsed === 'object') {
+          extracted = parsed.extracted ?? bundle.fileCount
+          failed = parsed.failed ?? 0
+          errors = Array.isArray(parsed.errors) ? parsed.errors : []
+        }
+      } catch {
+        extracted = Number(bundle.summaryJson) || bundle.fileCount
+      }
+      if (failed > 0 || errors.length > 0) {
+        throw new Error(
+          `Extracted ${extracted} file(s), but ${failed || errors.length} archive error(s) occurred: ${errors.join('; ')}`
+        )
+      }
+      return extracted
     },
 
     getLogs: () => callEngine('getLogs'),

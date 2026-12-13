@@ -1,3 +1,5 @@
+import { parseLosslessJson } from '../utils/losslessJson'
+
 interface WasmExportBundle {
   readonly filename: string
   readonly mime_type: string
@@ -43,7 +45,7 @@ interface WasmAssetStudioEngine {
   export_class_structures(): WasmExportBundle
   begin_extract(): void
   push_extract_file(name: string, data: Uint8Array): void
-  finish_extract(): WasmExportBundle
+  finish_extract(is_folder?: boolean): WasmExportBundle
   get_logs(): string
   clear_logs(): void
 }
@@ -139,6 +141,20 @@ async function handleRequest(method: string, args: unknown[]): Promise<{ result:
   const eng = requireEngine()
 
   switch (method) {
+    case 'beginLoad': {
+      eng.begin_load()
+      return { result: undefined }
+    }
+    case 'pushLoadBatch': {
+      const files = args[0] as NamedBuffer[]
+      for (const f of files) {
+        eng.push_load_file(f.name, new Uint8Array(f.buffer))
+      }
+      return { result: undefined }
+    }
+    case 'finishLoad': {
+      return { result: JSON.parse(eng.finish_load()) }
+    }
     case 'loadFiles': {
       const files = args[0] as NamedBuffer[]
       eng.begin_load()
@@ -177,7 +193,7 @@ async function handleRequest(method: string, args: unknown[]): Promise<{ result:
       return { result: eng.get_asset_dump_text(args[0] as number) }
     }
     case 'getAssetDumpJson': {
-      return { result: JSON.parse(eng.get_asset_dump_json(args[0] as number)) }
+      return { result: parseLosslessJson(eng.get_asset_dump_json(args[0] as number)) }
     }
     case 'getStudioOptions': {
       return { result: JSON.parse(eng.get_studio_options()) }
@@ -209,6 +225,26 @@ async function handleRequest(method: string, args: unknown[]): Promise<{ result:
       const copy = new Uint8Array(raw.byteLength)
       copy.set(raw)
       return { result: copy.buffer, transfer: [copy.buffer] }
+    }
+    case 'beginAssemblies': {
+      eng.begin_assemblies()
+      return { result: undefined }
+    }
+    case 'pushAssemblyBatch': {
+      const files = args[0] as NamedBuffer[]
+      for (const f of files) {
+        eng.push_assembly_file(f.name, new Uint8Array(f.buffer))
+      }
+      return { result: undefined }
+    }
+    case 'finishAssemblies': {
+      const label = args[0] as string | null
+      if (!label) {
+        eng.clear_assemblies()
+      } else {
+        eng.finish_assemblies(label)
+      }
+      return { result: undefined }
     }
     case 'setAssemblies': {
       const { label, files } = args[0] as { label: string | null, files: NamedBuffer[] }
@@ -275,13 +311,30 @@ async function handleRequest(method: string, args: unknown[]): Promise<{ result:
       const { payload, transfer } = unwrapBundle(eng.export_class_structures())
       return { result: payload, transfer }
     }
+    case 'beginExtract': {
+      eng.begin_extract()
+      return { result: undefined }
+    }
+    case 'pushExtractBatch': {
+      const files = args[0] as NamedBuffer[]
+      for (const f of files) {
+        eng.push_extract_file(f.name, new Uint8Array(f.buffer))
+      }
+      return { result: undefined }
+    }
+    case 'finishExtract': {
+      const isFolder = args[0] !== undefined ? Boolean(args[0]) : false
+      const { payload, transfer } = unwrapBundle(eng.finish_extract(isFolder))
+      return { result: payload, transfer }
+    }
     case 'extractArchives': {
       const files = args[0] as NamedBuffer[]
+      const isFolder = args[1] !== undefined ? Boolean(args[1]) : false
       eng.begin_extract()
       for (const f of files) {
         eng.push_extract_file(f.name, new Uint8Array(f.buffer))
       }
-      const { payload, transfer } = unwrapBundle(eng.finish_extract())
+      const { payload, transfer } = unwrapBundle(eng.finish_extract(isFolder))
       return { result: payload, transfer }
     }
     case 'getLogs': {
