@@ -8,6 +8,7 @@ use crate::math::{
 use crate::serialized::header::SerializedFileFormatVersion;
 use crate::serialized::types::{ObjectInfo, SerializedType};
 use crate::unity_version::UnityVersion;
+use std::sync::Arc;
 
 #[derive(Debug, Clone)]
 pub struct ObjectReader {
@@ -21,7 +22,7 @@ pub struct ObjectReader {
     pub format_version: SerializedFileFormatVersion,
     pub version: UnityVersion,
     pub platform: BuildTarget,
-    pub serialized_type: Option<SerializedType>,
+    pub serialized_type: Option<Arc<SerializedType>>,
 }
 
 impl ObjectReader {
@@ -34,7 +35,7 @@ impl ObjectReader {
         format_version: SerializedFileFormatVersion,
         version: UnityVersion,
         platform: BuildTarget,
-        serialized_type: Option<SerializedType>,
+        serialized_type: Option<Arc<SerializedType>>,
     ) -> Self {
         // Keep absolute offsets (including TypelessData) but prevent vector,
         // string and TypeTree reads from spilling into the following object.

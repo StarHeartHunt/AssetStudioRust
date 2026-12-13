@@ -539,7 +539,7 @@ fn export_single_convert(
         ParsedObject::MonoBehaviour(mb) => {
             let gen_tt = if manager
                 .make_object_reader(item.key)
-                .and_then(|r| r.serialized_type.and_then(|s| s.type_tree))
+                .and_then(|r| r.serialized_type.as_ref().and_then(|s| s.type_tree.as_ref()).map(|_| ()))
                 .is_none()
             {
                 assembly_loader.generate_typetree(manager, item.key, mb)
@@ -747,7 +747,7 @@ pub fn resolve_monobehaviour_typetree(
 ) -> Option<assetstudio_core::TypeTree> {
     let has_embedded = manager
         .make_object_reader(key)
-        .and_then(|r| r.serialized_type.and_then(|s| s.type_tree))
+        .and_then(|r| r.serialized_type.as_ref().and_then(|s| s.type_tree.as_ref()).map(|_| ()))
         .is_some();
     if has_embedded {
         return None;

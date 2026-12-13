@@ -341,27 +341,28 @@ fn legacy_mip_count(width: i32, height: i32, mip_map: bool) -> i32 {
 impl Texture2D {
     pub fn read(
         reader: &mut ObjectReader,
+        source_scope: &str,
         assets_dir: &Path,
         registry: &Arc<ResourceRegistry>,
         parse_by_typetree: bool,
     ) -> Result<Self> {
         if parse_by_typetree {
-            if let Some(tt) = reader
-                .serialized_type
-                .as_ref()
-                .and_then(|s| s.type_tree.clone())
-            {
-                if let Ok(tex) = Self::read_from_typetree(reader, &tt, assets_dir, registry) {
+            let st = reader.serialized_type.clone();
+            if let Some(tt) = st.as_ref().and_then(|s| s.type_tree.as_ref()) {
+                if let Ok(tex) =
+                    Self::read_from_typetree(reader, tt, source_scope, assets_dir, registry)
+                {
                     return Ok(tex);
                 }
             }
         }
-        Self::read_binary(reader, assets_dir, registry)
+        Self::read_binary(reader, source_scope, assets_dir, registry)
     }
 
     fn read_from_typetree(
         reader: &mut ObjectReader,
         tt: &crate::typetree::TypeTree,
+        source_scope: &str,
         assets_dir: &Path,
         registry: &Arc<ResourceRegistry>,
     ) -> Result<Self> {
@@ -436,9 +437,10 @@ impl Texture2D {
             .unwrap_or((0, 0));
 
         let image_data = if !stream_data.path.is_empty() {
-            ResourceData::external(
+            ResourceData::external_scoped(
                 stream_data.path.clone(),
                 assets_dir.to_path_buf(),
+                source_scope.to_string(),
                 stream_data.offset,
                 stream_data.size as u64,
                 ClassIDType::Texture2D,
@@ -478,9 +480,11 @@ impl Texture2D {
 
     fn read_binary(
         reader: &mut ObjectReader,
+        source_scope: &str,
         assets_dir: &Path,
         registry: &Arc<ResourceRegistry>,
     ) -> Result<Self> {
+        reader.reset();
         let name = read_texture_base(reader)?;
         let width = reader.read_i32()?;
         let height = reader.read_i32()?;
@@ -581,9 +585,10 @@ impl Texture2D {
         }
 
         let image_data = if !stream_data.path.is_empty() {
-            ResourceData::external(
+            ResourceData::external_scoped(
                 stream_data.path.clone(),
                 assets_dir.to_path_buf(),
+                source_scope.to_string(),
                 stream_data.offset,
                 stream_data.size as u64,
                 ClassIDType::Texture2D,
@@ -643,27 +648,28 @@ pub struct Texture2DArray {
 impl Texture2DArray {
     pub fn read(
         reader: &mut ObjectReader,
+        source_scope: &str,
         assets_dir: &Path,
         registry: &Arc<ResourceRegistry>,
         parse_by_typetree: bool,
     ) -> Result<Self> {
         if parse_by_typetree {
-            if let Some(tt) = reader
-                .serialized_type
-                .as_ref()
-                .and_then(|s| s.type_tree.clone())
-            {
-                if let Ok(arr) = Self::read_from_typetree(reader, &tt, assets_dir, registry) {
+            let st = reader.serialized_type.clone();
+            if let Some(tt) = st.as_ref().and_then(|s| s.type_tree.as_ref()) {
+                if let Ok(arr) =
+                    Self::read_from_typetree(reader, tt, source_scope, assets_dir, registry)
+                {
                     return Ok(arr);
                 }
             }
         }
-        Self::read_binary(reader, assets_dir, registry)
+        Self::read_binary(reader, source_scope, assets_dir, registry)
     }
 
     fn read_from_typetree(
         reader: &mut ObjectReader,
         tt: &crate::typetree::TypeTree,
+        source_scope: &str,
         assets_dir: &Path,
         registry: &Arc<ResourceRegistry>,
     ) -> Result<Self> {
@@ -708,9 +714,10 @@ impl Texture2DArray {
             .unwrap_or((0, 0));
 
         let image_data = if !stream_data.path.is_empty() {
-            ResourceData::external(
+            ResourceData::external_scoped(
                 stream_data.path.clone(),
                 assets_dir.to_path_buf(),
+                source_scope.to_string(),
                 stream_data.offset,
                 stream_data.size as u64,
                 ClassIDType::Texture2DArray,
@@ -747,9 +754,11 @@ impl Texture2DArray {
 
     fn read_binary(
         reader: &mut ObjectReader,
+        source_scope: &str,
         assets_dir: &Path,
         registry: &Arc<ResourceRegistry>,
     ) -> Result<Self> {
+        reader.reset();
         let name = read_texture_base(reader)?;
         let mut color_space = 0;
         let mut graphics_format = GraphicsFormat::None;
@@ -790,9 +799,10 @@ impl Texture2DArray {
             stream_data = StreamingInfo::read(reader)?;
         }
         let image_data = if !stream_data.path.is_empty() {
-            ResourceData::external(
+            ResourceData::external_scoped(
                 stream_data.path.clone(),
                 assets_dir.to_path_buf(),
+                source_scope.to_string(),
                 stream_data.offset,
                 stream_data.size as u64,
                 ClassIDType::Texture2DArray,

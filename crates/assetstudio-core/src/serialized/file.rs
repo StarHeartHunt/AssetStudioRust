@@ -15,12 +15,14 @@ use crate::typetree::{SubTreeInfo, TypeTree, TypeTreeNode};
 use crate::unity_version::UnityVersion;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 #[derive(Debug)]
 pub struct SerializedFile {
     pub full_name: String,
     pub original_path: Option<String>,
     pub file_name: String,
+    pub source_scope: String,
     pub assets_dir: PathBuf,
     pub source: ByteSource,
     pub header: SerializedFileHeader,
@@ -30,12 +32,12 @@ pub struct SerializedFile {
     pub target_platform: BuildTarget,
     pub target_platform_name: String,
     pub enable_type_tree: bool,
-    pub types: Vec<SerializedType>,
+    pub types: Vec<Arc<SerializedType>>,
     pub big_id_enabled: i32,
     pub objects: Vec<ObjectInfo>,
     pub script_types: Vec<LocalSerializedObjectIdentifier>,
     pub externals: Vec<FileIdentifier>,
-    pub ref_types: Vec<SerializedType>,
+    pub ref_types: Vec<Arc<SerializedType>>,
     pub user_information: String,
     pub detected_legacy_version: Option<UnityVersion>,
     pub has_extracted_typetrees: bool,
@@ -56,6 +58,7 @@ impl SerializedFile {
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| full_name.clone());
         let assets_dir = p.parent().map(Path::to_path_buf).unwrap_or_default();
+        let source_scope = derive_source_scope(&full_name, original_path.as_deref(), &assets_dir);
 
         let mut reader = EndianReader::new(source.clone(), EndianType::BigEndian);
 
@@ -169,6 +172,7 @@ impl SerializedFile {
                     full_name,
                     original_path,
                     file_name,
+                    source_scope,
                     assets_dir,
                     source,
                     header,
@@ -458,6 +462,7 @@ impl SerializedFile {
             full_name,
             original_path,
             file_name,
+            source_scope,
             assets_dir,
             source,
             header,
@@ -467,12 +472,12 @@ impl SerializedFile {
             target_platform,
             target_platform_name,
             enable_type_tree,
-            types,
+            types: types.into_iter().map(Arc::new).collect(),
             big_id_enabled,
             objects,
             script_types,
             externals,
-            ref_types,
+            ref_types: ref_types.into_iter().map(Arc::new).collect(),
             user_information,
             detected_legacy_version,
             has_extracted_typetrees,
@@ -512,11 +517,25 @@ impl SerializedFile {
         }
 
         self.has_extracted_typetrees = false;
-        for st in self.types.iter_mut().chain(&mut self.ref_types) {
+        for st_arc in self.types.iter_mut().chain(&mut self.ref_types) {
+            let needs_extract = st_arc.type_tree.is_none() && st_arc.extracted_hash.is_some();
+            let needs_expand = st_arc
+                .type_tree
+                .as_ref()
+                .is_some_and(|tt| tt.nodes.iter().any(|n| n.is_shared_subtree()));
+            if !needs_extract && !needs_expand {
+                continue;
+            }
+            let st = Arc::make_mut(st_arc);
             if st.type_tree.is_none()
                 && let Some(hash) = &st.extracted_hash
             {
-                let Some(source) = registry.get(hash) else {
+                let Some(source) = registry
+                    .get_scoped(&self.source_scope, hash)
+                    .ok()
+                    .flatten()
+                    .or_else(|| registry.get(hash))
+                else {
                     self.has_extracted_typetrees = true;
                     continue;
                 };
@@ -536,6 +555,33 @@ impl SerializedFile {
             expand_shared_tree(st, &self.shared_subtrees, logger);
         }
     }
+}
+
+fn derive_source_scope(full_name: &str, original_path: Option<&str>, assets_dir: &Path) -> String {
+    let norm_full = full_name.replace('\\', "/");
+    if let Some(idx) = norm_full.rfind("!/") {
+        let archive = &norm_full[..idx];
+        let inner = norm_full[idx + 2..].trim_start_matches('/');
+        if let Some(slash) = inner.rfind('/') {
+            return format!("{archive}!/{}", &inner[..slash]);
+        }
+        return archive.to_string();
+    }
+    if !assets_dir.as_os_str().is_empty() {
+        return assets_dir.to_string_lossy().replace('\\', "/");
+    }
+    if let Some(orig) = original_path {
+        if !orig.is_empty() {
+            return Path::new(orig)
+                .parent()
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_default();
+        }
+    }
+    Path::new(&norm_full)
+        .parent()
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .unwrap_or_default()
 }
 
 #[allow(clippy::too_many_arguments)]

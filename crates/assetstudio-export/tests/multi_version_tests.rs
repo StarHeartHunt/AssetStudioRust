@@ -1123,7 +1123,7 @@ fn serialized_object_ranges_and_reads_stop_at_the_declared_end() {
     let manager = load(bytes.clone());
     assert!(matches!(
         manager.objects[&manager.object_order[0]].parsed,
-        ParsedObject::RawObject
+        ParsedObject::ParseFailed { .. }
     ));
     let mut reader = manager.make_object_reader(manager.object_order[0]).unwrap();
     assert!(reader.read_vec3().is_err());

@@ -77,13 +77,18 @@ pub enum ParsedObject {
     MonoBehaviour(MonoBehaviour),
     MonoScript(MonoScript),
     NamedObject(String),
+    /// Known class whose structured parser failed; raw bytes remain readable for diagnostics/recovery.
+    ParseFailed { error: String },
+    /// Unimplemented / unsupported class ID (no dedicated converter).
     RawObject,
 }
 
 impl ParsedObject {
+    #[allow(clippy::too_many_arguments)]
     pub fn parse(
         reader: &mut ObjectReader,
         full_name: &str,
+        source_scope: &str,
         assets_dir: &Path,
         registry: &Arc<ResourceRegistry>,
         options: &AssetsManagerOptions,
@@ -110,16 +115,18 @@ impl ParsedObject {
                 PlayerSettings::read_build_profile(reader).map(Self::PlayerSettings)
             }
             ClassIDType::Texture2D => {
-                Texture2D::read(reader, assets_dir, registry, parse_tt).map(Self::Texture2D)
+                Texture2D::read(reader, source_scope, assets_dir, registry, parse_tt)
+                    .map(Self::Texture2D)
             }
             ClassIDType::Texture2DArray => {
-                Texture2DArray::read(reader, assets_dir, registry, parse_tt)
+                Texture2DArray::read(reader, source_scope, assets_dir, registry, parse_tt)
                     .map(Self::Texture2DArray)
             }
             ClassIDType::Sprite => Sprite::read(reader).map(Self::Sprite),
             ClassIDType::SpriteAtlas => SpriteAtlas::read(reader).map(Self::SpriteAtlas),
             ClassIDType::Mesh => Mesh::read(
                 reader,
+                source_scope,
                 assets_dir,
                 registry,
                 options.game_specific.meshes.tuanjie_mesh_parsing_mode,
@@ -135,13 +142,14 @@ impl ParsedObject {
             }
             ClassIDType::Material => Material::read(reader, parse_tt).map(Self::Material),
             ClassIDType::AudioClip => {
-                AudioClip::read(reader, full_name, assets_dir, registry).map(Self::AudioClip)
+                AudioClip::read(reader, full_name, source_scope, assets_dir, registry)
+                    .map(Self::AudioClip)
             }
             ClassIDType::MovieTexture if reader.version.ge_major(2) => {
                 MovieTexture::read(reader).map(Self::MovieTexture)
             }
             ClassIDType::VideoClip => {
-                VideoClip::read(reader, assets_dir, registry).map(Self::VideoClip)
+                VideoClip::read(reader, source_scope, assets_dir, registry).map(Self::VideoClip)
             }
             ClassIDType::Font if reader.version.ge_major(3) => Font::read(reader).map(Self::Font),
             ClassIDType::TextAsset => TextAsset::read(reader).map(Self::TextAsset),
@@ -180,17 +188,25 @@ impl ParsedObject {
         match res {
             Ok(obj) => obj,
             Err(err) => {
-                if reader.class_type == ClassIDType::Shader {
-                    logger.warn(format!(
-                        "Failed to parse Shader (PathID={}, Unity {}, pos={}/{}): {err}",
-                        reader.path_id,
-                        reader.version,
-                        reader.position().saturating_sub(reader.byte_start),
-                        reader.byte_size
-                    ));
-                }
-                Self::RawObject
+                let diag = format!(
+                    "Failed to parse {} in {full_name} (PathID={}, Unity {}, offset={}/{}, byte_start={}): {err}",
+                    reader.class_type.as_str(),
+                    reader.path_id,
+                    reader.version,
+                    reader.position().saturating_sub(reader.byte_start),
+                    reader.byte_size,
+                    reader.byte_start,
+                );
+                logger.warn(diag.clone());
+                Self::ParseFailed { error: diag }
             }
+        }
+    }
+
+    pub fn parse_error(&self) -> Option<&str> {
+        match self {
+            Self::ParseFailed { error } => Some(error.as_str()),
+            _ => None,
         }
     }
 

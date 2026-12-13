@@ -127,8 +127,24 @@ pub struct StreamedClip {
 pub struct StreamedKey {
     pub index: i32,
     pub coeff: [f32; 4],
+    pub in_slope: f32,
     pub out_slope: f32,
     pub value: f32,
+}
+
+impl StreamedKey {
+    /// Computes the incoming slope at `rhs` across interval `dx` matching Unity/AssetStudioMod.
+    pub fn calculate_next_in_slope(&self, dx: f32, rhs: &Self) -> f32 {
+        if self.coeff[0] == 0.0 && self.coeff[1] == 0.0 && self.coeff[2] == 0.0 {
+            return f32::INFINITY;
+        }
+        let dx = dx.max(0.0001);
+        let dy = rhs.value - self.value;
+        let inv_dx2 = 1.0 / (dx * dx);
+        let d1 = self.out_slope * dx;
+        let d2 = dy + dy + dy - d1 - d1 - self.coeff[1] / inv_dx2;
+        d2 / dx
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -161,11 +177,36 @@ impl StreamedClip {
                 key_list.push(StreamedKey {
                     index,
                     coeff: [c0, c1, c2, c3],
+                    in_slope: 0.0,
                     out_slope: c2,
                     value: c3,
                 });
             }
             frames.push(StreamedFrame { time, key_list });
+        }
+        for frame_idx in 2..frames.len().saturating_sub(1) {
+            let frame_time = frames[frame_idx].time;
+            let key_count = frames[frame_idx].key_list.len();
+            for k_idx in 0..key_count {
+                let cur_key = frames[frame_idx].key_list[k_idx].clone();
+                let mut computed = None;
+                for prev_idx in (0..frame_idx).rev() {
+                    if let Some(prev_key) = frames[prev_idx]
+                        .key_list
+                        .iter()
+                        .find(|k| k.index == cur_key.index)
+                    {
+                        computed = Some(
+                            prev_key
+                                .calculate_next_in_slope(frame_time - frames[prev_idx].time, &cur_key),
+                        );
+                        break;
+                    }
+                }
+                if let Some(in_slope) = computed {
+                    frames[frame_idx].key_list[k_idx].in_slope = in_slope;
+                }
+            }
         }
         frames
     }

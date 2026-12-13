@@ -119,6 +119,7 @@ impl AudioClip {
     pub fn read(
         reader: &mut ObjectReader,
         full_name: &str,
+        source_scope: &str,
         assets_dir: &Path,
         registry: &Arc<ResourceRegistry>,
     ) -> Result<Self> {
@@ -206,9 +207,10 @@ impl AudioClip {
         }
 
         let audio_data = if !source.is_empty() {
-            ResourceData::external(
+            ResourceData::external_scoped(
                 source.clone(),
                 assets_dir.to_path_buf(),
+                source_scope.to_string(),
                 offset.max(0) as u64,
                 size.max(0) as u64,
                 ClassIDType::AudioClip,
@@ -317,6 +319,7 @@ pub struct VideoClip {
 impl VideoClip {
     pub fn read(
         reader: &mut ObjectReader,
+        source_scope: &str,
         assets_dir: &Path,
         registry: &Arc<ResourceRegistry>,
     ) -> Result<Self> {
@@ -352,9 +355,10 @@ impl VideoClip {
         }
 
         let video_data = if !source.is_empty() {
-            ResourceData::external(
+            ResourceData::external_scoped(
                 source.clone(),
                 assets_dir.to_path_buf(),
+                source_scope.to_string(),
                 offset.max(0) as u64,
                 size.max(0) as u64,
                 ClassIDType::VideoClip,

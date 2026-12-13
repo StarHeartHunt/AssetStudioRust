@@ -1,5 +1,5 @@
 use assetstudio_core::options::GameSpecificOptions;
-use assetstudio_core::{AssetsManagerOptions, CompressionType, TuanjieMeshParsingMode, UnityVersion};
+use assetstudio_core::{CompressionType, TuanjieMeshParsingMode, UnityVersion};
 use assetstudio_export::shader::SpirvDecompileTarget;
 use assetstudio_export::{
     AssetListQuery, ExportMode, ExportOptions, SpriteMaskMode, StudioSession, pack_files_to_zip,
@@ -335,17 +335,15 @@ impl WasmAssetStudioEngine {
         let dto: StudioOptionsDto = serde_json::from_str(&json).map_err(to_js_err)?;
         self.session.display_all = dto.display_all;
         self.session.build_tree_structure = dto.build_tree_structure;
-        let game = self.session.manager.options.game_specific.clone();
-        self.session.set_manager_options(AssetsManagerOptions {
-            game_specific: game,
-            parse_by_typetree: dto.parse_by_typetree,
-            mesh_pre_processing: dto.mesh_pre_processing,
-            decompress_to_disk: false,
-            custom_cache_path: dto
-                .custom_cache_path
-                .filter(|p| !p.trim().is_empty())
-                .map(PathBuf::from),
-        });
+        let mut opts = self.session.manager.options.clone();
+        opts.parse_by_typetree = dto.parse_by_typetree;
+        opts.mesh_pre_processing = dto.mesh_pre_processing;
+        opts.decompress_to_disk = false;
+        opts.custom_cache_path = dto
+            .custom_cache_path
+            .filter(|p| !p.trim().is_empty())
+            .map(PathBuf::from);
+        self.session.set_manager_options(opts);
         Ok(())
     }
 

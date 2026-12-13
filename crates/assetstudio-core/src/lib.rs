@@ -16,9 +16,15 @@ pub use build_target::{BuildTarget, TuanjieBuildTarget};
 pub use class_id::ClassIDType;
 pub use classes::{ObjectKey, PPtr, ParsedObject};
 pub use error::{AssetStudioError, Result};
-pub use io::{ByteSource, CompressionType, EndianReader, EndianType, FileReader, FileType};
+pub use io::{
+    ByteSource, CompressionType, DEFAULT_MAX_DECOMPRESSED_BYTES, EndianReader, EndianType,
+    FileReader, FileType, ResourceRegistry,
+};
 pub use logger::{LogEntry, LogLevel, Logger, ProgressReporter, SharedLogger, SharedProgress};
-pub use manager::{AssetsManager, GameObjectLinks, LoadedObject};
+pub use manager::{
+    AssetsManager, ExtractSummary, ExtractedArchiveEntry, GameObjectLinks, LoadedObject,
+    sanitize_archive_rel_path,
+};
 pub use options::{AssetsManagerOptions, GameSpecificOptions, TuanjieMeshParsingMode};
 pub use serialized::{SerializedFile, SerializedFileFormatVersion};
 pub use typetree::{TypeTree, TypeTreeNode};

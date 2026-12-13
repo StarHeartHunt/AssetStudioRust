@@ -5,7 +5,11 @@ pub mod file_reader;
 pub mod resource_reader;
 
 pub use byte_source::ByteSource;
-pub use compression::{CompressionType, decompress_block, decompress_brotli, decompress_gzip, decompress_lzma_web};
+pub use compression::{
+    CompressionType, DEFAULT_MAX_DECOMPRESSED_BYTES, decompress_block, decompress_brotli,
+    decompress_brotli_limited, decompress_gzip, decompress_gzip_limited, decompress_lzma_web,
+    decompress_lzma_web_limited,
+};
 pub use endian_reader::{EndianReader, EndianType};
 pub use file_reader::{FileReader, FileType};
-pub use resource_reader::{ResourceData, ResourceLocation};
+pub use resource_reader::{ResourceData, ResourceLocation, ResourceRegistry};

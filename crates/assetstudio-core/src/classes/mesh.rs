@@ -608,6 +608,7 @@ pub struct Mesh {
 impl Mesh {
     pub fn read(
         reader: &mut ObjectReader,
+        source_scope: &str,
         assets_dir: &Path,
         registry: &Arc<ResourceRegistry>,
         tuanjie_mode: TuanjieMeshParsingMode,
@@ -874,9 +875,10 @@ impl Mesh {
             reader.align4();
             stream_data = StreamingInfo::read(reader)?;
             if !stream_data.path.is_empty() {
-                external_vertex_data = Some(ResourceData::external(
+                external_vertex_data = Some(ResourceData::external_scoped(
                     stream_data.path.clone(),
                     assets_dir.to_path_buf(),
+                    source_scope.to_string(),
                     stream_data.offset,
                     stream_data.size as u64,
                     ClassIDType::Mesh,

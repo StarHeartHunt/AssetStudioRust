@@ -1,7 +1,8 @@
 use crate::archive::StreamFile;
 use crate::error::{AssetStudioError, Result};
 use crate::io::{
-    ByteSource, CompressionType, EndianReader, EndianType, decompress_block, decompress_lzma_web,
+    ByteSource, CompressionType, EndianReader, EndianType, decompress_block,
+    decompress_lzma_web_limited,
 };
 use crate::logger::Logger;
 use crate::options::AssetsManagerOptions;
@@ -9,8 +10,6 @@ use crate::unity_version::UnityVersion;
 #[cfg(not(target_arch = "wasm32"))]
 use std::io::Write;
 use std::path::Path;
-#[cfg(not(target_arch = "wasm32"))]
-use std::sync::Arc;
 
 pub mod archive_flags {
     pub const COMPRESSION_TYPE_MASK: u32 = 0x003F;
@@ -75,14 +74,25 @@ impl BundleFile {
         reader: &mut EndianReader,
         options: &AssetsManagerOptions,
         logger: &dyn Logger,
+        is_multi_bundle: bool,
+    ) -> Result<Self> {
+        let mut budget = options.max_decompressed_bytes;
+        Self::parse_with_budget(reader, options, logger, is_multi_bundle, &mut budget)
+    }
+
+    pub fn parse_with_budget(
+        reader: &mut EndianReader,
+        options: &AssetsManagerOptions,
+        logger: &dyn Logger,
         _is_multi_bundle: bool,
+        remaining_budget: &mut u64,
     ) -> Result<Self> {
         // Alignment and offsets in a prefixed or concatenated archive are
         // relative to the signature, not the beginning of the outer file.
         let start = reader.position();
         let mut local =
             EndianReader::new(reader.source().slice_from(start)?, EndianType::BigEndian);
-        let mut bundle = Self::parse_at_start(&mut local, options, logger)?;
+        let mut bundle = Self::parse_at_start(&mut local, options, logger, remaining_budget)?;
         bundle.end_position += start;
         reader.set_position(bundle.end_position);
         Ok(bundle)
@@ -92,6 +102,7 @@ impl BundleFile {
         reader: &mut EndianReader,
         options: &AssetsManagerOptions,
         logger: &dyn Logger,
+        remaining_budget: &mut u64,
     ) -> Result<Self> {
         let signature = reader.read_string_to_null(64)?;
         let version = reader.read_u32()?;
@@ -127,6 +138,8 @@ impl BundleFile {
                     &mut blocks_info,
                     &mut directory_info,
                     &mut file_list,
+                    options,
+                    remaining_budget,
                 )?;
             }
             "UnityFS" | "UnityWeb" | "UnityRaw" => {
@@ -139,6 +152,7 @@ impl BundleFile {
                     &mut is_data_after_bundle,
                     options,
                     logger,
+                    remaining_budget,
                 )?;
             }
             other => {
@@ -165,6 +179,8 @@ impl BundleFile {
         blocks_info: &mut Vec<StorageBlock>,
         directory_info: &mut Vec<BundleNode>,
         file_list: &mut Vec<StreamFile>,
+        _options: &AssetsManagerOptions,
+        remaining_budget: &mut u64,
     ) -> Result<()> {
         if header.version >= 4 {
             let _hash = reader.read_bytes(16)?;
@@ -207,7 +223,9 @@ impl BundleFile {
         reader.set_position(header.size as u64);
         let raw = reader.read_bytes(last_block.compressed_size as usize)?;
         let data = if header.signature == "UnityWeb" {
-            decompress_lzma_web(&raw)?
+            let out = decompress_lzma_web_limited(&raw, *remaining_budget)?;
+            *remaining_budget = remaining_budget.saturating_sub(out.len() as u64);
+            out
         } else {
             raw
         };
@@ -257,6 +275,7 @@ impl BundleFile {
         is_data_after_bundle: &mut bool,
         options: &AssetsManagerOptions,
         logger: &dyn Logger,
+        remaining_budget: &mut u64,
     ) -> Result<()> {
         header.size = reader.read_i64()?;
         header.compressed_blocks_info_size = reader.read_u32()?;
@@ -298,6 +317,7 @@ impl BundleFile {
             options,
             blocks_info,
             directory_info,
+            remaining_budget,
         )?;
 
         if (header.flags & archive_flags::BLOCK_INFO_NEED_PADDING_AT_START) != 0 {
@@ -328,8 +348,28 @@ impl BundleFile {
         } else {
             #[cfg(not(target_arch = "wasm32"))]
             if use_disk {
+                if total_uncompressed > *remaining_budget {
+                    return Err(AssetStudioError::Decompression {
+                        algorithm: "UnityFS",
+                        message: format!(
+                            "bundle uncompressed size {total_uncompressed} exceeds remaining decompression budget {}",
+                            *remaining_budget
+                        ),
+                    });
+                }
+                *remaining_budget -= total_uncompressed;
                 Self::decompress_blocks_to_disk(&mut data, header, blocks_info, options)?
             } else {
+                if total_uncompressed > *remaining_budget {
+                    return Err(AssetStudioError::Decompression {
+                        algorithm: "UnityFS",
+                        message: format!(
+                            "bundle uncompressed size {total_uncompressed} exceeds remaining decompression budget {}",
+                            *remaining_budget
+                        ),
+                    });
+                }
+                *remaining_budget -= total_uncompressed;
                 Self::decompress_blocks_to_memory(
                     &mut data,
                     header,
@@ -339,17 +379,29 @@ impl BundleFile {
                 )?
             }
             #[cfg(target_arch = "wasm32")]
-            Self::decompress_blocks_to_memory(
-                &mut data,
-                header,
-                blocks_info,
-                options,
-                usize::try_from(total_uncompressed).map_err(|_| {
-                    AssetStudioError::InvalidData(
-                        "bundle uncompressed size exceeds WebAssembly address space".into(),
-                    )
-                })?,
-            )?
+            {
+                if total_uncompressed > *remaining_budget {
+                    return Err(AssetStudioError::Decompression {
+                        algorithm: "UnityFS",
+                        message: format!(
+                            "bundle uncompressed size {total_uncompressed} exceeds remaining decompression budget {}",
+                            *remaining_budget
+                        ),
+                    });
+                }
+                *remaining_budget -= total_uncompressed;
+                Self::decompress_blocks_to_memory(
+                    &mut data,
+                    header,
+                    blocks_info,
+                    options,
+                    usize::try_from(total_uncompressed).map_err(|_| {
+                        AssetStudioError::InvalidData(
+                            "bundle uncompressed size exceeds WebAssembly address space".into(),
+                        )
+                    })?,
+                )?
+            }
         };
 
         for node in directory_info.iter() {
@@ -397,6 +449,7 @@ impl BundleFile {
             reader.set_position(saved_pos + 70);
             let mut probe_blocks = Vec::new();
             let mut probe_dirs = Vec::new();
+            let mut probe_budget = options.max_decompressed_bytes;
             let probe_res = Self::read_blocks_info_and_directory(
                 reader,
                 header,
@@ -404,6 +457,7 @@ impl BundleFile {
                 options,
                 &mut probe_blocks,
                 &mut probe_dirs,
+                &mut probe_budget,
             );
             reader.set_position(saved_pos);
             if probe_res.is_ok() {
@@ -415,6 +469,7 @@ impl BundleFile {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn read_blocks_info_and_directory(
         reader: &mut EndianReader,
         header: &BundleHeader,
@@ -422,6 +477,7 @@ impl BundleFile {
         options: &AssetsManagerOptions,
         blocks_info: &mut Vec<StorageBlock>,
         directory_info: &mut Vec<BundleNode>,
+        remaining_budget: &mut u64,
     ) -> Result<()> {
         let at_end = header.flags & archive_flags::BLOCKS_INFO_AT_THE_END != 0;
         let optional_padding = header.version == 6 && unity_ver.ge_tuple2(2019, 4);
@@ -459,6 +515,17 @@ impl BundleFile {
             header.flags & archive_flags::COMPRESSION_TYPE_MASK,
             options.game_specific.bundles.custom_block_info_compression,
         )?;
+
+        if (uncomp_size as u64) > *remaining_budget {
+            return Err(AssetStudioError::Decompression {
+                algorithm: "BlocksInfo",
+                message: format!(
+                    "blocks info uncompressed size {uncomp_size} exceeds remaining decompression budget {}",
+                    *remaining_budget
+                ),
+            });
+        }
+        *remaining_budget -= uncomp_size as u64;
 
         let blocks_info_bytes = decompress_block(comp_type, &blocks_info_compressed, uncomp_size)?;
         if blocks_info_bytes.len() != uncomp_size {
@@ -597,11 +664,11 @@ impl BundleFile {
             total_written += chunk.len() as u64;
         }
         tmp.flush()?;
-        let (_file, path) = tmp.keep().map_err(|e| AssetStudioError::Io(e.error))?;
-        let reopened = std::fs::File::open(&path)?;
-        Ok(ByteSource::from_open_file(
-            Arc::new(reopened),
-            path,
+        let temp_path = tmp.into_temp_path();
+        let reopened = std::fs::File::open(&temp_path)?;
+        Ok(ByteSource::from_temp_file(
+            reopened,
+            temp_path,
             0,
             total_written,
         ))
