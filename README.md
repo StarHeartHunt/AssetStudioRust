@@ -38,7 +38,7 @@ AssetStudioRust/
 ## Key Features
 
 - **Wide Unity Version Coverage**: Unity **1.2 – 7000.0** and **Tuanjie 1.0 – 1.10**
-  - `SerializedFile` formats v1 – v26 (including v23 `ExtractedTypeTreeSupport` `tthm`, v24 `IndependentTypeTreeVersion`, v26 `SharedSubTreeSupport`, legacy v5–v9 recursive TypeTrees)
+  - `SerializedFile` formats v2–v3 and v5–v26 (including v23 `ExtractedTypeTreeSupport` `tthm`, v24 `IndependentTypeTreeVersion`, v26 `SharedSubTreeSupport`, legacy v5–v9 recursive TypeTrees; v1 and v4 are unsupported)
   - `UnityFS` (v6–v9, `BlocksInfoAtTheEnd`, UnityCN detection, fake-header & multi-bundle loading), `UnityWeb`, `UnityRaw`, `UnityWebData1.0`, `TuanjieWebData1.0`
   - Compression: LZ4, LZ4HC, LZMA, Zstd, Oodle, GZip, Brotli, Zip/APK, `.split0` auto-merging, disk-cache decompression
   - Unity 6000.6+ `cah:/` external resource path resolution & `.asmo` Game Options presets
@@ -46,7 +46,7 @@ AssetStudioRust/
   - **Texture2D / Texture2DArray**: 60+ `TextureFormat`s (BC1–BC7, ASTC, ATC, ETC1/ETC2/EAC, PVRTC, Crunch, UnityCrunch, Switch Tegra GOB deswizzle, DXT5nm normal unpack) → PNG / WebP / TGA / BMP / JPEG
   - **Sprite**: `SpriteAtlas` resolution, rotation/flip undo, tight polygon clipping, original canvas padding, alpha mask blending (`Off` / `On` / `Preview` / `MaskOnly`)
   - **AudioClip**: Pure-Rust FSB5 extraction + Symphonia transcoding to PCM16 WAV, legacy Unity <2.6 raw WAV header synthesis
-  - **Mesh / Models / Animation**: OBJ, pure-Rust **FBX 7.4** (Binary & ASCII, skins, bind poses, blend shapes, animation curves with Euler unroll filter), and **glTF 2.0 Binary (`.glb`)**
+  - **Mesh / Models / Animation**: OBJ, pure-Rust **FBX 7.4 / 7.5** (Binary & ASCII, skins, bind poses, blend shapes, animation curves with Euler unroll filter), and **glTF 2.0 Binary (`.glb`)**
   - **Shader**: Unity <5.3, 5.3–5.4 LZ4 blob, 5.5–6000+ ShaderLab reconstruction (including 2022+ `m_PlayerSubPrograms` & TypeTree parsing), exact pure-Rust SMOL-V decoder, and **Naga** SPIR-V → readable GLSL / HLSL / WGSL decompilation (with SPIR-V disassembly fallback)
   - **MonoBehaviour**: Pure-Rust `.NET` Managed / DummyDll TypeTree generation (`unity-typetree-gen`)
   - **Live2D Cubism (SDK 3.0 – 5.3)**: `.moc3` inspection & full model export (`.moc3`, textures, `.model3.json`, `.cdi3.json`, expressions, motions)
@@ -69,7 +69,7 @@ AssetStudioRust/
 ## Build & Run
 
 ### Prerequisites
-- Rust toolchain (1.85+ / Edition 2024)
+- Rust toolchain (1.88+ / Edition 2024)
 - Node.js 20+ and `pnpm`
 
 ### 1. Build Native Rust Addon & Run Tests
