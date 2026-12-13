@@ -19,7 +19,7 @@ pub use live2d::{CubismMocInfo, Live2DModelGroupOption, Live2DMotionMode, Live2D
 pub use mesh_obj::MeshPreviewData;
 pub use session::{
     AssetItemDto, AssetListQuery, ClassStructureDto, FilterMode, PreviewPayload, SceneTreeNodeDto,
-    SessionOverview, SortColumn, StudioSession, alphanum_cmp,
+    SessionOverview, SortColumn, StagedSessionData, StudioSession, alphanum_cmp,
 };
 pub use sink::{ExportSink, FsSink, MemorySink, pack_files_to_zip};
 pub use sprite::SpriteMaskMode;
