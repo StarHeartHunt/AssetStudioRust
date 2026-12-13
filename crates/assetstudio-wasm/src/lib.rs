@@ -1,11 +1,12 @@
 use assetstudio_core::options::GameSpecificOptions;
 use assetstudio_core::{CompressionType, TuanjieMeshParsingMode, UnityVersion};
 use assetstudio_export::shader::SpirvDecompileTarget;
+use assetstudio_export::sink::sanitize_relative_dir;
 use assetstudio_export::{
     AssetListQuery, ExportMode, ExportOptions, SpriteMaskMode, StudioSession, pack_files_to_zip,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use wasm_bindgen::prelude::*;
 
@@ -61,6 +62,7 @@ fn parse_comp(s: &str) -> CompressionType {
         "lzma" => CompressionType::Lzma,
         "lz4" => CompressionType::Lz4,
         "lz4hc" => CompressionType::Lz4HC,
+        "lzham" => CompressionType::Lzham,
         "zstd" => CompressionType::Zstd,
         "oodle" => CompressionType::Oodle,
         _ => CompressionType::Auto,
@@ -149,6 +151,15 @@ fn package_files(
     default_zip_name: &str,
     summary_json: String,
 ) -> Result<WasmExportBundle, JsValue> {
+    package_files_with_opts(files, default_zip_name, summary_json, false)
+}
+
+fn package_files_with_opts(
+    files: BTreeMap<String, Vec<u8>>,
+    default_zip_name: &str,
+    summary_json: String,
+    preserve_paths: bool,
+) -> Result<WasmExportBundle, JsValue> {
     let file_count = files.len() as u32;
     if files.is_empty() {
         return Ok(WasmExportBundle {
@@ -159,7 +170,7 @@ fn package_files(
             bytes: Vec::new(),
         });
     }
-    if files.len() == 1 {
+    if files.len() == 1 && !preserve_paths {
         let (rel_path, bytes) = files.into_iter().next().unwrap();
         let filename = Path::new(&rel_path)
             .file_name()
@@ -582,21 +593,70 @@ impl WasmAssetStudioEngine {
         self.pending_extract_files.push((name, data));
     }
 
-    pub fn finish_extract(&mut self) -> Result<WasmExportBundle, JsValue> {
+    pub fn finish_extract(&mut self, is_folder: Option<bool>) -> Result<WasmExportBundle, JsValue> {
+        let is_folder = is_folder.unwrap_or(false);
         let inputs = std::mem::take(&mut self.pending_extract_files);
         let mut all_files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-        let mut total = 0usize;
+        let mut seen_keys: HashSet<String> = HashSet::new();
+        let mut errors: Vec<String> = Vec::new();
+        let input_count = inputs.len();
         for (name, data) in inputs {
-            let clean = name.replace('\\', "/");
-            let prefix = format!("{}_unpacked", clean.trim_start_matches('/'));
-            if let Ok(entries) = self.session.manager.extract_archive_bytes(&name, data) {
-                for (rel, bytes) in entries {
-                    all_files.insert(format!("{prefix}/{rel}"), bytes);
-                    total += 1;
+            let safe_rel = sanitize_relative_dir(&name);
+            let safe_prefix = safe_rel
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("/");
+            let prefix = if safe_prefix.is_empty() {
+                "archive_unpacked".to_string()
+            } else {
+                format!("{safe_prefix}_unpacked")
+            };
+            match self.session.manager.extract_archive_bytes(&name, data) {
+                Ok(entries) => {
+                    if entries.is_empty() && !is_folder {
+                        let msg = format!(
+                            "{name}: unsupported or empty archive (expected Unity Bundle or WebFile)"
+                        );
+                        self.session.shared_logger().warn(msg.clone());
+                        errors.push(msg);
+                    }
+                    for (rel, bytes) in entries {
+                        let full_key = format!("{prefix}/{rel}");
+                        let norm = full_key.to_ascii_lowercase();
+                        if seen_keys.insert(norm) {
+                            all_files.insert(full_key, bytes);
+                        }
+                    }
+                }
+                Err(e) => {
+                    let msg = format!("{name}: {e}");
+                    self.session.shared_logger().warn(format!("Extract error on {msg}"));
+                    errors.push(msg);
                 }
             }
         }
-        package_files(all_files, "AssetStudioRust_extracted.zip", total.to_string())
+        if all_files.is_empty() && !errors.is_empty() {
+            return Err(to_js_err(errors.join("; ")));
+        }
+        if all_files.is_empty() && input_count > 0 {
+            return Err(to_js_err(
+                "No supported Unity Bundle or WebFile archives found in input",
+            ));
+        }
+        let total = all_files.len();
+        let summary_json = serde_json::json!({
+            "extracted": total,
+            "failed": errors.len(),
+            "errors": errors,
+        })
+        .to_string();
+        package_files_with_opts(
+            all_files,
+            "AssetStudioRust_extracted.zip",
+            summary_json,
+            true,
+        )
     }
 
     pub fn get_logs(&self) -> Result<String, JsValue> {
