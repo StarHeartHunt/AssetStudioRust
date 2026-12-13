@@ -69,7 +69,7 @@ const scalarText = computed(() => {
 
 const scalarClass = computed(() => {
   if (typeof props.value === 'string') return 'as-json-str'
-  if (typeof props.value === 'number') return 'as-json-num'
+  if (typeof props.value === 'number' || typeof props.value === 'bigint') return 'as-json-num'
   if (typeof props.value === 'boolean' || props.value === null) return 'as-json-bool'
   return ''
 })

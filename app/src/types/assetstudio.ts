@@ -26,7 +26,7 @@ export interface SessionOverview {
 export interface AssetItemDto {
   id: number
   file_index: number
-  path_id: number
+  path_id: string
   name: string
   container: string
   type_string: string
@@ -46,7 +46,7 @@ export interface SceneTreeNodeDto {
   name: string
   full_path: string
   file_index: number
-  game_object_path_id: number | null
+  game_object_path_id: string | null
   has_mesh: boolean
   children: number[]
 }

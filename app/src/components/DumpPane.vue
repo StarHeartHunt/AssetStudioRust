@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { Copy, ChevronsUpDown, ChevronsDownUp } from '@lucide/vue'
+import { stringifyLosslessJson } from '~/utils/losslessJson'
 
 const { state, persistUiSetting, loadDump } = useAssetStudio()
 
@@ -27,7 +28,7 @@ function toggleTreeView() {
 
 function onCopyAll() {
   const txt = state.useDumpTreeView
-    ? JSON.stringify(state.dumpJson, null, 2)
+    ? stringifyLosslessJson(state.dumpJson, 2)
     : state.dumpText
   if (txt) {
     void window.assetStudio.copyText(txt)
@@ -56,7 +57,11 @@ function copyCtxName() {
 
 function copyCtxValue() {
   const v = ctx.value.rawValue
-  const text = typeof v === 'string' ? v : JSON.stringify(v, null, 2)
+  const text = typeof v === 'string'
+    ? v
+    : typeof v === 'bigint'
+      ? v.toString()
+      : stringifyLosslessJson(v, 2)
   void window.assetStudio.copyText(text ?? '')
   closeCtx()
 }
