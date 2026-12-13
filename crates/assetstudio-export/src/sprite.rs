@@ -41,10 +41,8 @@ fn resolve_sprite_data<'a>(
     sprite_key: ObjectKey,
     sprite: &'a Sprite,
 ) -> Option<ResolvedSpriteData<'a>> {
-    // 1. Check SpriteAtlas (direct PPtr or reverse-bound sprite_to_atlas)
-    let atlas_key = manager
-        .resolve_pptr(sprite_key.file_index, sprite.sprite_atlas)
-        .or_else(|| manager.sprite_to_atlas.get(&sprite_key).copied());
+    // 1. Use the single authoritative effective SpriteAtlas (master always preferred over variant)
+    let atlas_key = manager.resolve_sprite_atlas(sprite_key);
 
     if let Some(ak) = atlas_key {
         if let Some(ParsedObject::SpriteAtlas(atlas)) = manager.objects.get(&ak).map(|o| &o.parsed)
