@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, protocol, net, 
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { parseLosslessJson } from '../src/utils/losslessJson.js'
 
 // Register privileged custom scheme for serving Nuxt SPA static output cleanly in Electron
 protocol.registerSchemesAsPrivileged([
@@ -18,35 +19,35 @@ protocol.registerSchemesAsPrivileged([
 ])
 
 interface NativeEngine {
-  loadPaths(paths: string[]): string
-  clear(): void
+  loadPaths(paths: string[]): Promise<string>
+  clear(): Promise<void>
   getOverview(): string
-  queryAssets(queryJson: string): number[]
+  queryAssets(queryJson: string): Promise<number[]>
   getAssetsByIds(ids: number[]): string
   getSceneHierarchy(): string
   getClassStructures(): string
-  getAssetPreview(assetId: number, optsJson: string): string
-  getAssetDumpText(assetId: number): string
-  getAssetDumpJson(assetId: number): string
+  getAssetPreview(assetId: number, optsJson: string): Promise<string>
+  getAssetDumpText(assetId: number): Promise<string>
+  getAssetDumpJson(assetId: number): Promise<string>
   getStudioOptions(): string
-  setStudioOptions(json: string): void
+  setStudioOptions(json: string): Promise<void>
   getExportOptions(): string
-  setExportOptions(json: string): void
+  setExportOptions(json: string): Promise<void>
   getGameOptions(): string
-  setGameOptions(json: string): void
-  loadAsmoFile(filePath: string): string
-  saveAsmoFile(filePath: string): void
+  setGameOptions(json: string): Promise<void>
+  loadAsmoFile(filePath: string): Promise<string>
+  saveAsmoFile(filePath: string): Promise<void>
   setAssemblyFolder(dir: string | null): void
   getAssemblyFolder(): string | null
-  exportAssets(ids: number[], outputDir: string, mode: string): string
-  exportAssetsXml(ids: number[], xmlPath: string): void
-  exportAnimator(animatorId: number, clipIds: number[], outputDir: string, asGlb: boolean): string
-  exportSceneSplit(nodeIds: number[], clipIds: number[], outputDir: string, asGlb: boolean): string
-  exportSceneAllSplit(outputDir: string, asGlb: boolean): string
-  exportSceneMerge(nodeIds: number[], clipIds: number[], outputFile: string, asGlb: boolean): void
-  exportLive2d(mocIds: number[] | null, clipIds: number[] | null, outputDir: string): string
-  exportClassStructures(outputDir: string): number
-  extractArchives(inputPaths: string[], outputDir: string, isFolder: boolean): number
+  exportAssets(ids: number[], outputDir: string, mode: string): Promise<string>
+  exportAssetsXml(ids: number[], xmlPath: string, overwrite?: boolean): Promise<void>
+  exportAnimator(animatorId: number, clipIds: number[], outputDir: string, asGlb: boolean): Promise<string>
+  exportSceneSplit(nodeIds: number[], clipIds: number[], outputDir: string, asGlb: boolean): Promise<string>
+  exportSceneAllSplit(outputDir: string, asGlb: boolean): Promise<string>
+  exportSceneMerge(nodeIds: number[], clipIds: number[], outputFile: string, asGlb: boolean, overwrite?: boolean): Promise<void>
+  exportLive2d(mocIds: number[] | null, clipIds: number[] | null, outputDir: string): Promise<string>
+  exportClassStructures(outputDir: string): Promise<number>
+  extractArchives(inputPaths: string[], outputDir: string, isFolder: boolean): Promise<number>
   getLogs(): string
   clearLogs(): void
 }
@@ -180,18 +181,18 @@ function createWindow(): void {
   })
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   const saved = loadPersistedSettings()
   if (saved.studioOptions) {
     try {
-      engine.setStudioOptions(JSON.stringify(saved.studioOptions))
+      await engine.setStudioOptions(JSON.stringify(saved.studioOptions))
     } catch {
       // ignore
     }
   }
   if (saved.exportOptions) {
     try {
-      engine.setExportOptions(JSON.stringify(saved.exportOptions))
+      await engine.setExportOptions(JSON.stringify(saved.exportOptions))
     } catch {
       // ignore
     }
@@ -296,67 +297,71 @@ function registerIpcHandlers(): void {
   })
 
   // Rust N-API Engine IPC handlers
-  ipcMain.handle('engine:loadPaths', (_e, paths: string[]) => JSON.parse(engine.loadPaths(paths)))
-  ipcMain.handle('engine:clear', () => engine.clear())
+  ipcMain.handle('engine:loadPaths', async (_e, paths: string[]) => JSON.parse(await engine.loadPaths(paths)))
+  ipcMain.handle('engine:clear', async () => await engine.clear())
   ipcMain.handle('engine:getOverview', () => JSON.parse(engine.getOverview()))
-  ipcMain.handle('engine:queryAssets', (_e, query: unknown) => engine.queryAssets(JSON.stringify(query)))
+  ipcMain.handle('engine:queryAssets', async (_e, query: unknown) => await engine.queryAssets(JSON.stringify(query)))
   ipcMain.handle('engine:getAssetsByIds', (_e, ids: number[]) => JSON.parse(engine.getAssetsByIds(ids)))
   ipcMain.handle('engine:getSceneHierarchy', () => JSON.parse(engine.getSceneHierarchy()))
   ipcMain.handle('engine:getClassStructures', () => JSON.parse(engine.getClassStructures()))
-  ipcMain.handle('engine:getAssetPreview', (_e, assetId: number, opts: unknown) =>
-    JSON.parse(engine.getAssetPreview(assetId, JSON.stringify(opts || {})))
+  ipcMain.handle('engine:getAssetPreview', async (_e, assetId: number, opts: unknown) =>
+    JSON.parse(await engine.getAssetPreview(assetId, JSON.stringify(opts || {})))
   )
-  ipcMain.handle('engine:getAssetDumpText', (_e, assetId: number) => engine.getAssetDumpText(assetId))
-  ipcMain.handle('engine:getAssetDumpJson', (_e, assetId: number) => JSON.parse(engine.getAssetDumpJson(assetId)))
+  ipcMain.handle('engine:getAssetDumpText', async (_e, assetId: number) => await engine.getAssetDumpText(assetId))
+  ipcMain.handle('engine:getAssetDumpJson', async (_e, assetId: number) =>
+    parseLosslessJson(await engine.getAssetDumpJson(assetId))
+  )
 
   ipcMain.handle('engine:getStudioOptions', () => JSON.parse(engine.getStudioOptions()))
-  ipcMain.handle('engine:setStudioOptions', (_e, opts: Record<string, unknown>) => {
-    engine.setStudioOptions(JSON.stringify(opts))
+  ipcMain.handle('engine:setStudioOptions', async (_e, opts: Record<string, unknown>) => {
+    await engine.setStudioOptions(JSON.stringify(opts))
     const cur = loadPersistedSettings()
     savePersistedSettings({ ...cur, studioOptions: opts })
   })
 
   ipcMain.handle('engine:getExportOptions', () => JSON.parse(engine.getExportOptions()))
-  ipcMain.handle('engine:setExportOptions', (_e, opts: Record<string, unknown>) => {
-    engine.setExportOptions(JSON.stringify(opts))
+  ipcMain.handle('engine:setExportOptions', async (_e, opts: Record<string, unknown>) => {
+    await engine.setExportOptions(JSON.stringify(opts))
     const cur = loadPersistedSettings()
     savePersistedSettings({ ...cur, exportOptions: opts })
   })
 
   ipcMain.handle('engine:getGameOptions', () => JSON.parse(engine.getGameOptions()))
-  ipcMain.handle('engine:setGameOptions', (_e, opts: Record<string, unknown>) => {
-    engine.setGameOptions(JSON.stringify(opts))
+  ipcMain.handle('engine:setGameOptions', async (_e, opts: Record<string, unknown>) => {
+    await engine.setGameOptions(JSON.stringify(opts))
   })
 
-  ipcMain.handle('engine:loadAsmoFile', (_e, filePath: string) => JSON.parse(engine.loadAsmoFile(filePath)))
-  ipcMain.handle('engine:saveAsmoFile', (_e, filePath: string) => engine.saveAsmoFile(filePath))
+  ipcMain.handle('engine:loadAsmoFile', async (_e, filePath: string) => JSON.parse(await engine.loadAsmoFile(filePath)))
+  ipcMain.handle('engine:saveAsmoFile', async (_e, filePath: string) => await engine.saveAsmoFile(filePath))
   ipcMain.handle('engine:setAssemblyFolder', (_e, dir: string | null) => engine.setAssemblyFolder(dir))
   ipcMain.handle('engine:getAssemblyFolder', () => engine.getAssemblyFolder())
 
-  ipcMain.handle('engine:exportAssets', (_e, ids: number[], outputDir: string, mode: string) =>
-    JSON.parse(engine.exportAssets(ids, outputDir, mode))
+  ipcMain.handle('engine:exportAssets', async (_e, ids: number[], outputDir: string, mode: string) =>
+    JSON.parse(await engine.exportAssets(ids, outputDir, mode))
   )
-  ipcMain.handle('engine:exportAssetsXml', (_e, ids: number[], xmlPath: string) =>
-    engine.exportAssetsXml(ids, xmlPath)
+  ipcMain.handle('engine:exportAssetsXml', async (_e, ids: number[], xmlPath: string) =>
+    await engine.exportAssetsXml(ids, xmlPath, true)
   )
-  ipcMain.handle('engine:exportAnimator', (_e, animatorId: number, clipIds: number[], outputDir: string, asGlb: boolean) =>
-    engine.exportAnimator(animatorId, clipIds, outputDir, asGlb)
+  ipcMain.handle('engine:exportAnimator', async (_e, animatorId: number, clipIds: number[], outputDir: string, asGlb: boolean) =>
+    await engine.exportAnimator(animatorId, clipIds, outputDir, asGlb)
   )
-  ipcMain.handle('engine:exportSceneSplit', (_e, nodeIds: number[], clipIds: number[], outputDir: string, asGlb: boolean) =>
-    JSON.parse(engine.exportSceneSplit(nodeIds, clipIds, outputDir, asGlb))
+  ipcMain.handle('engine:exportSceneSplit', async (_e, nodeIds: number[], clipIds: number[], outputDir: string, asGlb: boolean) =>
+    JSON.parse(await engine.exportSceneSplit(nodeIds, clipIds, outputDir, asGlb))
   )
-  ipcMain.handle('engine:exportSceneAllSplit', (_e, outputDir: string, asGlb: boolean) =>
-    JSON.parse(engine.exportSceneAllSplit(outputDir, asGlb))
+  ipcMain.handle('engine:exportSceneAllSplit', async (_e, outputDir: string, asGlb: boolean) =>
+    JSON.parse(await engine.exportSceneAllSplit(outputDir, asGlb))
   )
-  ipcMain.handle('engine:exportSceneMerge', (_e, nodeIds: number[], clipIds: number[], outputFile: string, asGlb: boolean) =>
-    engine.exportSceneMerge(nodeIds, clipIds, outputFile, asGlb)
+  ipcMain.handle('engine:exportSceneMerge', async (_e, nodeIds: number[], clipIds: number[], outputFile: string, asGlb: boolean) =>
+    await engine.exportSceneMerge(nodeIds, clipIds, outputFile, asGlb, true)
   )
-  ipcMain.handle('engine:exportLive2d', (_e, mocIds: number[] | null, clipIds: number[] | null, outputDir: string) =>
-    JSON.parse(engine.exportLive2d(mocIds, clipIds, outputDir))
+  ipcMain.handle('engine:exportLive2d', async (_e, mocIds: number[] | null, clipIds: number[] | null, outputDir: string) =>
+    JSON.parse(await engine.exportLive2d(mocIds, clipIds, outputDir))
   )
-  ipcMain.handle('engine:exportClassStructures', (_e, outputDir: string) => engine.exportClassStructures(outputDir))
-  ipcMain.handle('engine:extractArchives', (_e, inputPaths: string[], outputDir: string, isFolder: boolean) =>
-    engine.extractArchives(inputPaths, outputDir, isFolder)
+  ipcMain.handle('engine:exportClassStructures', async (_e, outputDir: string) =>
+    await engine.exportClassStructures(outputDir)
+  )
+  ipcMain.handle('engine:extractArchives', async (_e, inputPaths: string[], outputDir: string, isFolder: boolean) =>
+    await engine.extractArchives(inputPaths, outputDir, isFolder)
   )
   ipcMain.handle('engine:getLogs', () => JSON.parse(engine.getLogs()))
   ipcMain.handle('engine:clearLogs', () => engine.clearLogs())
